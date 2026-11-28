@@ -1,6 +1,7 @@
 import { Button } from "@cloudflare/kumo/components/button";
 import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
 import { EnvelopeOpen, Trash } from "@phosphor-icons/react";
+import { useState } from "react";
 import {
   mailApi,
   type Message,
@@ -21,7 +22,7 @@ interface MessageBatchActionsProps {
 
 // 选中后出现在筛选行右侧的批量动作。原先它单独占一行, toolbar 与列表之间
 // 会多出一条随选中数量出现/消失的空白;并进筛选行后,全选、计数、动作在同一处。
-// 菜单里只放后端已有的能力(标记已读 / 删除),没有星标、归档这些本项目不支持的项。
+// 菜单里只放后端已有的能力(已读 / 删除),没有星标、归档这些本项目不支持的项。
 export function MessageBatchActions({
   tenantID,
   accountID,
@@ -30,6 +31,11 @@ export function MessageBatchActions({
   onDelete,
 }: MessageBatchActionsProps) {
   const { error, pending, run } = useAsyncAction();
+  // 开合由自己同步维护,不交给 Kumo 的默认路径。Kumo 把 mousedown 引起的
+  // 开合排在下一帧(useClick 里的 frame.request),两帧内连点两次时后一次
+  // 会取消前一次待执行的切换,表现为「再打开后点一下就收不起来」。
+  // 受控 + 在 mousedown 里同步取反,每次点击都独立生效。
+  const [open, setOpen] = useState(false);
   if (messages.length === 0) return null;
 
   const refs = messages.map((message) => ({ ...toRef(message), was_unread: !message.is_read }));
@@ -62,8 +68,15 @@ export function MessageBatchActions({
       <span className="shrink-0 text-xs text-kumo-subtle tabular-nums">
         已选中 {messages.length} 封
       </span>
-      <DropdownMenu>
+      <DropdownMenu open={open} onOpenChange={setOpen}>
         <DropdownMenu.Trigger
+          // 同步取反并拦下 Base UI 自己那条推迟到下一帧的切换,否则两帧内
+          // 连点会把两次切换合并成一次。菜单项点击、Esc、点外面等其余关闭路径
+          // 仍走 Kumo 的 onOpenChange。
+          onMouseDown={(event) => {
+            (event as unknown as { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
+            if (!pending) setOpen((v) => !v);
+          }}
           render={
             <Button variant="secondary" size="sm" disabled={pending}>
               批量操作
@@ -83,13 +96,13 @@ export function MessageBatchActions({
             icon={EnvelopeOpen}
             onClick={() =>
               act(
-                "标记已读",
+                "已读",
                 () => mailApi.markMessagesRead(tenantID, accountID, refs).then((r) => r.data),
                 onRead,
               )
             }
           >
-            标记已读
+            已读
           </DropdownMenu.Item>
           <DropdownMenu.Item
             icon={Trash}
