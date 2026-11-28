@@ -138,6 +138,9 @@ interface MessageListProps {
   // 打开邮箱时停在哪个分类。外层从 localStorage 偏好读出并传进来，只用作初值：
   // 之后在这里点标签翻分类，不该反过来改掉用户设的「默认打开」。
   defaultFolder: MailFolder;
+  // 顶部那组「全部 / 未读 / 已读」是否显示。关掉时一律按「全部」渲染——
+  // 筛选控件不在了还留着筛选条件,用户会看到某些邮件凭空消失且找不到原因。
+  showReadFilter: boolean;
 }
 
 export function MessageList({
@@ -150,9 +153,13 @@ export function MessageList({
   onAccountsChanged,
   readSignal,
   defaultFolder,
+  showReadFilter,
 }: MessageListProps) {
   const [folder, setFolder] = useState<MailFolder>(defaultFolder);
   const [readFilter, setReadFilter] = useState<ReadFilter>("all");
+  // 筛选条被关掉时一律按「全部」走。控件不渲染了,筛选条件也必须失效,
+  // 否则用户既看不到自己处在「未读」筛选下,也找不到恢复的办法。
+  const activeFilter: ReadFilter = showReadFilter ? readFilter : "all";
   const [reloadToken, setReloadToken] = useState(0);
   // 用 mailScopeKey 而不是直接插 tenantID：scope 可能是对象，
   // 插进模板串会变成 "[object Object]"，于是所有租户共用同一个 key，
@@ -289,13 +296,13 @@ export function MessageList({
         ...prev,
         items: prev.items.map((m) => (keys.has(refKey(m)) ? { ...m, is_read: true } : m)),
         selected:
-          readFilter === "unread"
+          activeFilter === "unread"
             ? new Set([...prev.selected].filter((k) => !keys.has(k)))
             : prev.selected,
       }));
       onAccountsChanged?.();
     },
-    [key, patch, readFilter, onAccountsChanged],
+    [key, patch, activeFilter, onAccountsChanged],
   );
 
   // 详情真正加载出来后置为已读:列表状态与账号未读数一起更新,
@@ -349,9 +356,9 @@ export function MessageList({
     read: view.items.filter((m) => m.is_read).length,
   };
   const visible =
-    readFilter === "all"
+    activeFilter === "all"
       ? view.items
-      : view.items.filter((m) => (readFilter === "unread" ? !m.is_read : m.is_read));
+      : view.items.filter((m) => (activeFilter === "unread" ? !m.is_read : m.is_read));
 
   // 全选只作用于当前筛选下可见的邮件:列表是按需分页加载的,
   // 把未加载的邮件也算进来,用户以为选了几封、实际会动到整个文件夹。
@@ -441,7 +448,9 @@ export function MessageList({
           onRead={applyRead}
           onDelete={applyDelete}
         />
-        <MessageFilterPills value={readFilter} onChange={setReadFilter} counts={counts} />
+        {showReadFilter && (
+          <MessageFilterPills value={readFilter} onChange={setReadFilter} counts={counts} />
+        )}
       </div>
 
       {view.error && <p className="px-3 py-2 text-sm text-kumo-danger">{view.error}</p>}
@@ -451,7 +460,7 @@ export function MessageList({
       ) : visible.length === 0 && !view.error ? (
         <EmptyState
           icon={Envelope}
-          title={readFilter === "all" ? "这个文件夹里没有邮件" : "没有符合筛选条件的邮件"}
+          title={activeFilter === "all" ? "这个文件夹里没有邮件" : "没有符合筛选条件的邮件"}
         />
       ) : (
         <VirtualList

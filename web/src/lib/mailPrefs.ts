@@ -72,3 +72,46 @@ export function useDefaultFolder(): [DefaultFolder, (folder: DefaultFolder) => v
   const folder = useSyncExternalStore(subscribe, read, () => FALLBACK);
   return [folder, setDefaultFolder];
 }
+
+// 邮件列表顶部那组「全部 / 未读 / 已读」是否显示。
+//
+// 它的计数是按「已加载的那几页」算的（见 MessageFilterPills），
+// 对只看收件箱、不在意读没读过的人是纯噪音，所以允许关掉。
+// 关掉只影响这一组 pills；同一行的「全选 / 选中未读」仍然有用，不动它们。
+const READ_FILTER_STORAGE_KEY = "emailbox.mail.showReadFilter";
+// 默认显示：这是原本一直在的控件，静默消失会让人以为功能被删了。
+const READ_FILTER_FALLBACK = true;
+
+// 只认 "false" 这个明确的关闭值。其余（没存过、被改坏、隐私模式读不到）
+// 一律按默认显示处理，避免一个坏值把功能藏起来且用户找不到原因。
+export function normalizeShowReadFilter(raw: string | null): boolean {
+  return raw === "false" ? false : READ_FILTER_FALLBACK;
+}
+
+let readFilterCached: boolean | null = null;
+
+function readShowReadFilter(): boolean {
+  if (readFilterCached !== null) return readFilterCached;
+  try {
+    readFilterCached = normalizeShowReadFilter(localStorage.getItem(READ_FILTER_STORAGE_KEY));
+  } catch {
+    readFilterCached = READ_FILTER_FALLBACK;
+  }
+  return readFilterCached;
+}
+
+export function setShowReadFilter(visible: boolean) {
+  readFilterCached = visible;
+  try {
+    localStorage.setItem(READ_FILTER_STORAGE_KEY, String(visible));
+  } catch {
+    // 同上：记不住偏好不影响使用。
+  }
+  // 与默认分类共用同一批订阅者：两者都在设置弹窗里改，邮件列表都在听。
+  for (const listener of listeners) listener();
+}
+
+export function useShowReadFilter(): [boolean, (visible: boolean) => void] {
+  const visible = useSyncExternalStore(subscribe, readShowReadFilter, () => READ_FILTER_FALLBACK);
+  return [visible, setShowReadFilter];
+}

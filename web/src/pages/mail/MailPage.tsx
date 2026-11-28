@@ -24,7 +24,7 @@ import { MessageDetail } from "@/components/mail/MessageDetail";
 import { MessageList } from "@/components/mail/MessageList";
 import { refKey } from "@/components/mail/messageRef";
 import { useAutoRefresh } from "@/lib/useAutoRefresh";
-import { useDefaultFolder } from "@/lib/mailPrefs";
+import { useDefaultFolder, useShowReadFilter } from "@/lib/mailPrefs";
 import { useAuthStore } from "@/store/authStore";
 import { useJobStore } from "@/store/jobStore";
 import { useSelectionStore } from "@/store/selectionStore";
@@ -128,6 +128,9 @@ export default function MailPage({ scope }: MailPageProps = {}) {
   // 进邮箱时停在哪个分类。只影响「点开邮箱那一刻」：设成收件箱后，
   // 用户在邮件栏里翻到「已收信」并不会把默认值一起改掉。
   const [defaultFolder, setDefaultFolder] = useDefaultFolder();
+  // 邮件列表顶部那组已读筛选是否显示。和默认分类一样只存本机偏好：
+  // 它是「我想不想看见这个控件」，不是业务数据。
+  const [showReadFilter, setShowReadFilter] = useShowReadFilter();
 
   // 分组与统计只在换租户或任务结束/批量操作后重取:它们与筛选条件无关。
   // 之前它们和账号列表串在同一个 Promise.all 里,每切换一次状态都要等
@@ -299,6 +302,7 @@ export default function MailPage({ scope }: MailPageProps = {}) {
         onAccountsChanged={onMessagesChanged}
         readSignal={readSignal}
         defaultFolder={defaultFolder}
+        showReadFilter={showReadFilter}
       />
     </div>
   ) : null;
@@ -379,6 +383,8 @@ export default function MailPage({ scope }: MailPageProps = {}) {
           onAutoRefreshEnabled={() => setAutoKick((v) => v + 1)}
           defaultFolder={defaultFolder}
           onDefaultFolderChange={setDefaultFolder}
+          showReadFilter={showReadFilter}
+          onShowReadFilterChange={setShowReadFilter}
         />
       }
       status={<MailStatusBar stats={stats} />}

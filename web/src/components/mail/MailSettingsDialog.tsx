@@ -7,6 +7,7 @@ import {
   DialogTitle,
 } from "@cloudflare/kumo/components/dialog";
 import { Radio } from "@cloudflare/kumo/components/radio";
+import { Switch } from "@cloudflare/kumo/components/switch";
 import { GearSix, X } from "@phosphor-icons/react";
 import { useState } from "react";
 import { AutoRefreshControl } from "@/components/mail/AutoRefreshControl";
@@ -15,6 +16,9 @@ import { DEFAULT_FOLDER_OPTIONS, type DefaultFolder } from "@/lib/mailPrefs";
 interface MailSettingsDialogProps {
   defaultFolder: DefaultFolder;
   onDefaultFolderChange: (folder: DefaultFolder) => void;
+  // 邮件列表顶部那组「全部 / 未读 / 已读」是否显示。
+  showReadFilter: boolean;
+  onShowReadFilterChange: (visible: boolean) => void;
   autoRunning: boolean;
   onAutoRefreshEnabled: () => void;
 }
@@ -24,6 +28,8 @@ interface MailSettingsDialogProps {
 export function MailSettingsDialog({
   defaultFolder,
   onDefaultFolderChange,
+  showReadFilter,
+  onShowReadFilterChange,
   autoRunning,
   onAutoRefreshEnabled,
 }: MailSettingsDialogProps) {
@@ -79,6 +85,21 @@ export function MailSettingsDialog({
                   />
                 ))}
               </Radio.Group>
+            </section>
+
+            <section className="flex flex-col gap-2 border-t border-kumo-line pt-5">
+              <h3 className="text-sm font-medium text-kumo-default">邮件列表</h3>
+              {/* 单行：说明文字只保留「显示什么」，开关固定在同一行的右端。
+                  之前是标题 + 两行说明 + 开关纵向排开，开关没有基线可对齐，
+                  看起来就"错位"了。 */}
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs text-kumo-default">显示已读未读状态筛选</span>
+                <Switch
+                  aria-label="显示已读未读状态筛选"
+                  checked={showReadFilter}
+                  onCheckedChange={onShowReadFilterChange}
+                />
+              </div>
             </section>
 
             <section className="flex flex-col gap-2 border-t border-kumo-line pt-5">

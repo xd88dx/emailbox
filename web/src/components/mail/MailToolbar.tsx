@@ -44,6 +44,10 @@ interface MailToolbarProps {
   // 这里只把它转交给设置弹窗。
   defaultFolder: DefaultFolder;
   onDefaultFolderChange: (folder: DefaultFolder) => void;
+  // 邮件列表顶部那组已读筛选是否显示。同上，偏好存在 localStorage，
+  // 这里只负责把它和设置弹窗连起来。
+  showReadFilter: boolean;
+  onShowReadFilterChange: (visible: boolean) => void;
 }
 
 // 用 forwardRef 保持与 Phosphor 图标同一个类型,Kumo 的 icon prop 只接受图标组件。
@@ -65,6 +69,8 @@ export function MailToolbar({
   onAutoRefreshEnabled,
   defaultFolder,
   onDefaultFolderChange,
+  showReadFilter,
+  onShowReadFilterChange,
 }: MailToolbarProps) {
   // 稳定引用：取回 Set 再 useMemo 成数组。直接在选择器里 Array.from
   // 会让 zustand v5 的快照每次都不同，进而无限重渲染（AGENTS.md §6.3）。
@@ -227,6 +233,8 @@ export function MailToolbar({
         <MailSettingsDialog
           defaultFolder={defaultFolder}
           onDefaultFolderChange={onDefaultFolderChange}
+          showReadFilter={showReadFilter}
+          onShowReadFilterChange={onShowReadFilterChange}
           autoRunning={autoRunning}
           onAutoRefreshEnabled={onAutoRefreshEnabled}
         />
