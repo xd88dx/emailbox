@@ -30,6 +30,10 @@
   </head>
   <body>
     <div id="root"></div>
+    <!-- Kumo 的浮层(Dialog / Dropdown / Select / Tooltip)统一 portal 到这里,
+         而不是直接挂 body:body 是个不建层叠上下文的普通容器,浮层拿到的
+         z-index 是 auto,会被 z-20 的邮件面板压在下面。见 style.css 里同一 id 的规则。 -->
+    <div id="overlay-root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

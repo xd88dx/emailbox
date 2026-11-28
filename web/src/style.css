@@ -147,6 +147,16 @@
 }
 
 @layer components {
+  /* Kumo 浮层的挂载点（index.html 里的空 div，由 main.tsx 交给 KumoPortalProvider）。
+     Kumo 生成的浮层自己不带 z-index，而收件箱面板是 z-20、移动端正文是 z-50；
+     不在这里建一个更高的层叠上下文，弹窗就会被邮件列表盖住。
+     只给定位、层级和 pointer-events：容器本身不铺满屏幕，
+     否则它会挡住底下的页面——浮层的遮罩是 fixed 的，不需要父级撑开。 */
+  #overlay-root {
+    position: relative;
+    z-index: 100;
+  }
+
   /* 页面宽度约束。纯布局、不含颜色，因此不与 Kumo 令牌冲突。 */
   .shell {
     width: min(1120px, calc(100% - 40px));
