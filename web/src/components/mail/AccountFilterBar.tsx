@@ -110,12 +110,7 @@ export function AccountFilterBar({
         <DropdownMenu>
           <DropdownMenu.Trigger
             render={
-              <Button
-                variant="secondary"
-                size="sm"
-                className="w-full"
-                aria-label="按状态筛选"
-              >
+              <Button variant="secondary" size="sm" className="w-full" aria-label="按状态筛选">
                 <span className="flex w-full items-center justify-between gap-2">
                   <span className="truncate">{currentStatusLabel}</span>
                   <CaretUpDown size={12} className="shrink-0 text-kumo-subtle" />
