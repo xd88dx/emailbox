@@ -51,9 +51,11 @@ export function AccountFilterBar({
     <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-kumo-line px-4 py-3">
       {/* 分组下拉只在窄屏出现:≥1280 时左侧有完整的分组列表,这里再放一个是重复的。
           768~1280 收起左栏是 06 文档定的响应式方案,但分组切换不能跟着一起消失。 */}
-      <div className="flex min-w-0 items-center gap-2 xl:hidden">
+      {/* 两行都是「半行 + 半行」的网格:分组下拉与搜索框因此等宽,管理按钮保持
+          自然宽度、与分组下拉隔一个 gap-3(和第二行两框的间距一致),右半格留白。 */}
+      <div className="grid w-full min-w-0 grid-cols-2 items-center gap-3 xl:hidden">
         <Select
-          className="w-40"
+          className="w-full min-w-0"
           size="sm"
           aria-label="按分组筛选"
           items={groupSelectItems(groups, { allLabel: "全部分组", counts: true })}
@@ -63,6 +65,7 @@ export function AccountFilterBar({
         <Button
           size="sm"
           variant="secondary"
+          className="justify-self-start"
           icon={GearSix}
           aria-label="管理分组"
           title="管理分组"
@@ -74,14 +77,14 @@ export function AccountFilterBar({
 
       {/* 输入框 + 状态下拉的总宽度与工具栏的「已读/启用/停用/删除」组一致,
           右边缘落在同一条竖线上;
-          右侧滑出的邮件面板也以那条线为左边界(--ebx-action-row-w)。 */}
-      {/* 窄屏独占一行：与分组下拉并排时，这一组会被 flex-1 压到 92px，
-          而它的内容需要 156px（搜索框 + 144px 状态下拉），状态下拉于是被裁到
-          只剩半截字。父级是 flex-wrap，给 w-full 就能换到第二行拿满整行。
-          ≥1280 时左栏在场，搜索+状态是一行里的第二段，改用固定宽度。 */}
-      <div className="flex w-full min-w-0 items-center gap-3 xl:w-(--ebx-action-row-w) xl:flex-none">
+          右侧滑出的邮件面板也以那条线为左边界(--ebx-action-row-w)。
+          四按钮同款等宽等距,所以两框各占一半、间距 8px 后,分界线正好落在
+          「启用/停用」之间:搜索框左对齐已读、右对齐启用;状态下拉左对齐停用、
+          右对齐删除。间距必须和工具栏的 gap-2 一致,否则这条缝对不上。 */}
+      {/* 窄屏:与上一行的分组下拉同为两列网格,w-full 让这一行自己占满第二行。 */}
+      <div className="grid w-full min-w-0 grid-cols-2 items-center gap-3 xl:w-(--ebx-action-row-w) xl:flex-none xl:gap-2">
         {/* 清楚按钮只在有内容时出现——常驻的空按钮占着一个点击位却什么也不做。 */}
-        <div className="relative min-w-0 flex-1">
+        <div className="relative min-w-0">
           <Input
             size="sm"
             className="w-full pr-7"
@@ -110,7 +113,7 @@ export function AccountFilterBar({
               <Button
                 variant="secondary"
                 size="sm"
-                className="w-36 shrink-0"
+                className="w-full"
                 aria-label="按状态筛选"
               >
                 <span className="flex w-full items-center justify-between gap-2">
