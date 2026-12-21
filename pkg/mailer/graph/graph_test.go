@@ -613,12 +613,13 @@ func TestBatchSplitsAtLimit(t *testing.T) {
 	for i := range items {
 		items[i] = mailer.MessageRef{ID: fmt.Sprint(i)}
 	}
-	result, err := s.client(Config{}).Delete(context.Background(), testCred(), items)
+	result, err := s.client(Config{}).Delete(context.Background(), testCred(), items, mailer.DeleteModeMove)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(s.calls()) != 3 {
-		t.Fatalf("发了 %d 个 $batch，期望 3 个（20 + 20 + 5）", len(s.calls()))
+	// Delete 先批量标已读再删：45 条 = 标已读 3 批 + 删除 3 批，共 6 个 $batch。
+	if len(s.calls()) != 6 {
+		t.Fatalf("发了 %d 个 $batch，期望 6 个（标已读 3 + 删除 3）", len(s.calls()))
 	}
 	// 桩没有返回任何 response，每条都应当被记成失败而不是悄悄消失。
 	if result.Failed != 45 {
@@ -652,17 +653,67 @@ func TestBatchFallsBackToOneByOne(t *testing.T) {
 	}
 }
 
+// purge 真删两轮：收件箱里的信第一轮 DELETE 进已删除、第二轮才清除，
+// 全程不该出现 PATCH（purge 不标已读）。
+func TestDeletePurgeRunsTwoPasses(t *testing.T) {
+	s := newStub(t)
+	s.apiHandler = func(method, path string) (int, http.Header, string) {
+		if path == "/$batch" {
+			return 200, jsonHeader(), `{"responses":[{"id":"0","status":200}]}`
+		}
+		return 405, jsonHeader(), `{"error":{"code":"MethodNotAllowed"}}`
+	}
+
+	items := []mailer.MessageRef{{ID: "a", Folder: mailer.FolderInbox}}
+	result, err := s.client(Config{}).Delete(
+		context.Background(), testCred(), items, mailer.DeleteModePurge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Succeeded != 1 || result.Failed != 0 {
+		t.Fatalf("purge 结果 = %+v", result)
+	}
+	if len(s.calls()) != 2 {
+		t.Errorf("请求 = %v，期望 2 轮 DELETE（进已删除 + 真删），不该有 PATCH", s.calls())
+	}
+}
+
+// purge 对本来就在已删除里的信一轮 DELETE 就完成，不再发第二轮。
+func TestDeletePurgeFromDeletedIsSinglePass(t *testing.T) {
+	s := newStub(t)
+	s.apiHandler = func(method, path string) (int, http.Header, string) {
+		if path == "/$batch" {
+			return 200, jsonHeader(), `{"responses":[{"id":"0","status":200}]}`
+		}
+		return 405, jsonHeader(), `{"error":{"code":"MethodNotAllowed"}}`
+	}
+
+	items := []mailer.MessageRef{{ID: "a", Folder: mailer.FolderDeleted}}
+	result, err := s.client(Config{}).Delete(
+		context.Background(), testCred(), items, mailer.DeleteModePurge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Succeeded != 1 {
+		t.Fatalf("purge 结果 = %+v", result)
+	}
+	if len(s.calls()) != 1 {
+		t.Errorf("请求 = %v，已删除里的信只该有 1 轮 DELETE", s.calls())
+	}
+}
+
 // 令牌失效这类错误逐条重试也是一样的结果，应当直接抛给回退链。
 func TestBatchDoesNotFallBackOnAuthError(t *testing.T) {
 	s := newStub(t)
 	s.apiHandler = func(string, string) (int, http.Header, string) {
 		return 401, jsonHeader(), `{"error":{"code":"InvalidAuthenticationToken"}}`
 	}
-	_, err := s.client(Config{}).Delete(context.Background(), testCred(), []mailer.MessageRef{{ID: "a"}})
+	_, err := s.client(Config{}).Delete(context.Background(), testCred(), []mailer.MessageRef{{ID: "a"}}, mailer.DeleteModeMove)
 	if mailer.KindOf(err) != mailer.ErrKindAuthFailed {
 		t.Fatalf("分类 = %q，期望 auth_failed", mailer.KindOf(err))
 	}
-	if len(s.calls()) != 1 {
+	// Delete 先标已读（1 个 $batch，令牌错误被吞掉）再删（第 2 个 $batch，错误抛出）。
+	if len(s.calls()) != 2 {
 		t.Errorf("请求了 %d 次，令牌问题下不该逐条重试", len(s.calls()))
 	}
 }

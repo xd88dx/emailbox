@@ -115,3 +115,103 @@ export function useShowReadFilter(): [boolean, (visible: boolean) => void] {
   const visible = useSyncExternalStore(subscribe, readShowReadFilter, () => READ_FILTER_FALLBACK);
   return [visible, setShowReadFilter];
 }
+
+// 邮箱列表的排序规则。只提供两个键：后端对这两个键的 asc/desc 查询都是现成的
+// （ListMailAccountsPageByCreatedAt* / ListMailAccountsPageByEmail*）。
+// 「有未读的邮箱排最前」不是这个偏好的一部分——它硬编码在后端 ORDER BY 的
+// (unread_count > 0) DESC 前缀里，无论选哪个键，列表都是未读区域 + 默认区域
+// 两个分区，各自按这里选的键排。
+export type AccountSortRule = "created_at" | "email";
+
+export const ACCOUNT_SORT_OPTIONS: {
+  value: AccountSortRule;
+  label: string;
+  description: string;
+}[] = [
+  { value: "created_at", label: "按添加时间", description: "最新添加的邮箱在前" },
+  { value: "email", label: "按邮箱地址", description: "邮箱地址字母顺序在前" },
+];
+
+const ACCOUNT_SORT_STORAGE_KEY = "emailbox.mail.accountSort";
+// 默认按添加时间：这是大多数人对「列表顺序」的直觉，也顺带把旧版
+// sort_order/id 兜底产生的那种「看似随机」的顺序换掉了。
+const ACCOUNT_SORT_FALLBACK: AccountSortRule = "created_at";
+
+export function normalizeAccountSort(raw: string | null): AccountSortRule {
+  return raw === "email" ? "email" : ACCOUNT_SORT_FALLBACK;
+}
+
+let accountSortCached: AccountSortRule | null = null;
+
+function readAccountSort(): AccountSortRule {
+  if (accountSortCached) return accountSortCached;
+  try {
+    accountSortCached = normalizeAccountSort(localStorage.getItem(ACCOUNT_SORT_STORAGE_KEY));
+  } catch {
+    accountSortCached = ACCOUNT_SORT_FALLBACK;
+  }
+  return accountSortCached;
+}
+
+export function setAccountSort(rule: AccountSortRule) {
+  accountSortCached = rule;
+  try {
+    localStorage.setItem(ACCOUNT_SORT_STORAGE_KEY, rule);
+  } catch {
+    // 同上：记不住偏好不影响使用。
+  }
+  // 与默认分类共用同一批订阅者：两者都在设置弹窗里改，账号列表都在听。
+  for (const listener of listeners) listener();
+}
+
+export function useAccountSort(): [AccountSortRule, (rule: AccountSortRule) => void] {
+  const rule = useSyncExternalStore(subscribe, readAccountSort, () => ACCOUNT_SORT_FALLBACK);
+  return [rule, setAccountSort];
+}
+
+// 删除偏好：删邮件时的处置方式。两个值对应后端两种完全不同的处置：
+// move（默认）先标已读再移入已删除邮件夹；purge 直接清除，不可恢复。
+export type DeleteMode = "move" | "purge";
+
+export const DELETE_MODE_OPTIONS: {
+  value: DeleteMode;
+  label: string;
+  description: string;
+}[] = [
+  { value: "move", label: "已读转移", description: "先标已读，再移入已删除" },
+  { value: "purge", label: "永久删除", description: "直接清除，不可恢复" },
+];
+
+const DELETE_MODE_STORAGE_KEY = "emailbox.mail.deleteMode";
+const DELETE_MODE_FALLBACK: DeleteMode = "move";
+
+export function normalizeDeleteMode(raw: string | null): DeleteMode {
+  return raw === "purge" ? "purge" : DELETE_MODE_FALLBACK;
+}
+
+let deleteModeCached: DeleteMode | null = null;
+
+function readDeleteMode(): DeleteMode {
+  if (deleteModeCached) return deleteModeCached;
+  try {
+    deleteModeCached = normalizeDeleteMode(localStorage.getItem(DELETE_MODE_STORAGE_KEY));
+  } catch {
+    deleteModeCached = DELETE_MODE_FALLBACK;
+  }
+  return deleteModeCached;
+}
+
+export function setDeleteMode(mode: DeleteMode) {
+  deleteModeCached = mode;
+  try {
+    localStorage.setItem(DELETE_MODE_STORAGE_KEY, mode);
+  } catch {
+    // 同上：记不住偏好不影响使用。
+  }
+  for (const listener of listeners) listener();
+}
+
+export function useDeleteMode(): [DeleteMode, (mode: DeleteMode) => void] {
+  const mode = useSyncExternalStore(subscribe, readDeleteMode, () => DELETE_MODE_FALLBACK);
+  return [mode, setDeleteMode];
+}

@@ -10,6 +10,7 @@ import {
   type TenantRef,
 } from "@/api/mail";
 import { useAsyncAction } from "@/lib/useAsyncAction";
+import { useDeleteMode } from "@/lib/mailPrefs";
 import { toRef } from "./messageRef";
 
 interface MessageBatchActionsProps {
@@ -31,6 +32,8 @@ export function MessageBatchActions({
   onDelete,
 }: MessageBatchActionsProps) {
   const { error, pending, run } = useAsyncAction();
+  // 删除走哪种处置（移入已删除/真删）由用户的删除偏好决定，请求体里带上。
+  const [deleteMode] = useDeleteMode();
   // 开合由自己同步维护,不交给 Kumo 的默认路径。Kumo 把 mousedown 引起的
   // 开合排在下一帧(useClick 里的 frame.request),两帧内连点两次时后一次
   // 会取消前一次待执行的切换,表现为「再打开后点一下就收不起来」。
@@ -110,7 +113,7 @@ export function MessageBatchActions({
             onClick={() =>
               act(
                 "删除",
-                () => mailApi.deleteMessages(tenantID, accountID, refs).then((r) => r.data),
+                () => mailApi.deleteMessages(tenantID, accountID, refs, deleteMode).then((r) => r.data),
                 onDelete,
               )
             }

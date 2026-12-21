@@ -37,10 +37,71 @@ func (c *Client) MarkRead(
 }
 
 // Delete 实现 mailer.Client。
+//
+// move：先批量标已读再 DELETE。Graph 的 DELETE 是「移入已删除邮件」，与产品语义
+// 一致；挪进去的信不再挂未读。标已读失败不拦删除：主操作是挪走，个别没标成的
+// 可由后续检查纠正；若失败源于令牌/账号，随后的 DELETE 会撞上同一个错误并把它
+// 抛给回退链。
+// purge：DELETE 两轮。Graph 对收件箱里的信 DELETE 是移入已删除邮件，对已在
+// 已删除里的信 DELETE 才是真正清除；Message ID 跨文件夹移动保持不变，
+// 所以第二轮直接复用第一轮成功的那些 ID。
 func (c *Client) Delete(
+	ctx context.Context, cred mailer.Credential, items []mailer.MessageRef, mode mailer.DeleteMode,
+) (mailer.BatchResult, error) {
+	if mode == mailer.DeleteModePurge {
+		return c.purge(ctx, cred, items)
+	}
+	if len(items) > 0 {
+		_, _ = c.MarkRead(ctx, cred, items)
+	}
+	return c.batchOp(ctx, cred, items, "DELETE", nil)
+}
+
+// purge 真删一批邮件。
+//
+// 本来就在已删除里的信一轮 DELETE 就清掉了；其余的信第一轮进已删除、
+// 第二轮才清除。第二轮整批失败（令牌中途失效等）时信已经安全地躺在
+// 已删除里，按第一轮结果返回，不再把整个请求报成失败。
+func (c *Client) purge(
 	ctx context.Context, cred mailer.Credential, items []mailer.MessageRef,
 ) (mailer.BatchResult, error) {
-	return c.batchOp(ctx, cred, items, "DELETE", nil)
+	first, err := c.batchOp(ctx, cred, items, "DELETE", nil)
+	if err != nil {
+		return first, err
+	}
+	// 已删除里的信一轮就完成；不在的才需要第二轮。
+	var staged []mailer.MessageRef
+	for _, item := range first.Items {
+		if item.OK && item.Ref.Folder != mailer.FolderDeleted {
+			staged = append(staged, item.Ref)
+		}
+	}
+	if len(staged) == 0 {
+		return first, nil
+	}
+	second, err := c.batchOp(ctx, cred, staged, "DELETE", nil)
+	if err != nil {
+		return first, nil
+	}
+	// 第二轮失败的条目回写为失败——信还在已删除里，不算删成。
+	failed := make(map[string]string, len(second.Items))
+	for _, item := range second.Items {
+		if !item.OK {
+			failed[item.Ref.ID] = item.Error
+		}
+	}
+	if len(failed) == 0 {
+		return first, nil
+	}
+	for i := range first.Items {
+		if reason, ok := failed[first.Items[i].Ref.ID]; ok {
+			first.Items[i].OK = false
+			first.Items[i].Error = reason
+			first.Succeeded--
+			first.Failed++
+		}
+	}
+	return first, nil
 }
 
 // batchOp 用 $batch 对一批邮件执行同一个操作。

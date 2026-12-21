@@ -406,13 +406,13 @@ func (s *MessageService) adjustUnreadAfterBatch(
 	}
 }
 
-// Delete 批量删除。
+// Delete 批量删除。mode 由用户的删除偏好决定：移入已删除或真删。
 func (s *MessageService) Delete(
-	ctx context.Context, tenantID, accountID string, items []mailer.MessageRef,
+	ctx context.Context, tenantID, accountID string, items []mailer.MessageRef, mode mailer.DeleteMode,
 ) (mailer.BatchResult, error) {
 	result, err := s.batch(ctx, tenantID, accountID, items,
 		func(c mailer.Client, cred mailer.Credential, refs []mailer.MessageRef) (mailer.BatchResult, error) {
-			return c.Delete(ctx, cred, refs)
+			return c.Delete(ctx, cred, refs, mode)
 		})
 	if err != nil {
 		return result, err

@@ -56,7 +56,7 @@ func (f *fakeMailClient) MarkRead(_ context.Context, _ mailer.Credential, items 
 	result.Succeeded = len(items)
 	return result, f.err
 }
-func (f *fakeMailClient) Delete(_ context.Context, _ mailer.Credential, items []mailer.MessageRef) (mailer.BatchResult, error) {
+func (f *fakeMailClient) Delete(_ context.Context, _ mailer.Credential, items []mailer.MessageRef, _ mailer.DeleteMode) (mailer.BatchResult, error) {
 	result := mailer.BatchResult{Items: make([]mailer.ItemResult, 0, len(items))}
 	for _, item := range items {
 		result.Items = append(result.Items, mailer.ItemResult{Ref: item, OK: true})
@@ -304,7 +304,7 @@ func TestDeleteDecrementsUnreadCount(t *testing.T) {
 		{ID: "2", Folder: mailer.FolderInbox, WasUnread: true},
 		{ID: "3", Folder: mailer.FolderInbox, WasUnread: false},
 		{ID: "4", Folder: mailer.FolderJunk, WasUnread: true},
-	}); err != nil {
+	}, mailer.DeleteModeMove); err != nil {
 		t.Fatal(err)
 	}
 	stored, err := store.GetMailAccount(ctx, tenantID, created.ID)

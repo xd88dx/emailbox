@@ -171,9 +171,9 @@ func (c *Chain) MarkRead(ctx context.Context, cred Credential, items []MessageRe
 	})
 }
 
-func (c *Chain) Delete(ctx context.Context, cred Credential, items []MessageRef) (BatchResult, error) {
+func (c *Chain) Delete(ctx context.Context, cred Credential, items []MessageRef, mode DeleteMode) (BatchResult, error) {
 	return runChain(ctx, c, cred, func(client Client) (BatchResult, error) {
-		return client.Delete(ctx, cred, items)
+		return client.Delete(ctx, cred, items, mode)
 	})
 }
 

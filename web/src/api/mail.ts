@@ -500,11 +500,12 @@ export const mailApi = {
         { timeout: MESSAGE_TIMEOUT },
       )
     ).data,
-  deleteMessages: async (tenantID: TenantRef, accountID: string, items: MessageRef[]) =>
+  // mode: "move"（标已读后移入已删除）| "purge"（真删）。空值由后端回落为 move。
+  deleteMessages: async (tenantID: TenantRef, accountID: string, items: MessageRef[], mode: "move" | "purge") =>
     (
       await client.post<ApiResponse<MessageBatchResult>>(
         `${messageBase(tenantID, accountID)}/delete`,
-        { items },
+        { items, mode },
         { timeout: MESSAGE_TIMEOUT },
       )
     ).data,

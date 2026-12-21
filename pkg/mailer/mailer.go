@@ -26,6 +26,24 @@ func ValidFolder(f Folder) bool {
 	return false
 }
 
+// DeleteMode 是删除邮件的处置方式，由用户的「删除偏好」设置决定。
+type DeleteMode string
+
+const (
+	// DeleteModeMove 先标为已读，再移入已删除邮件夹——点错还有地方找回。
+	DeleteModeMove DeleteMode = "move"
+	// DeleteModePurge 真删：IMAP 是 \Deleted+EXPUNGE，Graph 是从已删除里再删一次。
+	DeleteModePurge DeleteMode = "purge"
+)
+
+// NormalizeDeleteMode 把空值与非法值回落到默认（移入已删除）。
+func NormalizeDeleteMode(mode string) DeleteMode {
+	if mode == string(DeleteModePurge) {
+		return DeleteModePurge
+	}
+	return DeleteModeMove
+}
+
 // ID 模式。IMAP 的 UID 与序列号是两套编号，混用会取到错误的邮件——
 // outlookEmail 修过这个真实 bug，所以列表返回的 IDMode 必须如实标注，
 // 详情与附件请求也必须带回同一个值。
@@ -186,5 +204,6 @@ type Client interface {
 	// （或反过来）会取到另一封信的附件。
 	Attachment(ctx context.Context, cred Credential, folder Folder, msgID, idMode, attID string) (*Attachment, error)
 	MarkRead(ctx context.Context, cred Credential, items []MessageRef) (BatchResult, error)
-	Delete(ctx context.Context, cred Credential, items []MessageRef) (BatchResult, error)
+	// Delete 按 mode 处置邮件。mode 语义见 DeleteMode。
+	Delete(ctx context.Context, cred Credential, items []MessageRef, mode DeleteMode) (BatchResult, error)
 }

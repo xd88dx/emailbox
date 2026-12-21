@@ -213,3 +213,6 @@ typings/
 .eslintcache
 .stylelintcache
 .claude
+
+# WorkBuddy 本地配置与记忆目录
+.workbuddy/

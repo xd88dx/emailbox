@@ -53,6 +53,7 @@ func newTestServer(t *testing.T, mailboxes map[string][]string) *testServer {
 	caps := imap.CapSet{
 		imap.CapIMAP4rev1: {},
 		imap.CapUIDPlus:   {},
+		imap.CapMove:      {},
 		imap.CapID:        {},
 	}
 	srv := imapserver.New(&imapserver.Options{
@@ -416,7 +417,106 @@ func TestListWithUnread(t *testing.T) {
 	}
 }
 
-func TestDeleteExpunges(t *testing.T) {
+// 删除 = 标已读 + 移入已删除邮件夹：在收件箱删掉的信要能在已删除里找到，
+// 且不能再挂未读角标。在已删除里再删一次才是真删（见下一个用例）。
+func TestDeleteMovesToTrashAndMarksRead(t *testing.T) {
+	ts := newTestServer(t, map[string][]string{
+		"INBOX": {makeMessage("keep", "1"), makeMessage("remove", "2")},
+		"Trash": {},
+	})
+	client := ts.client()
+
+	list, err := client.List(context.Background(), testCred(),
+		mailer.ListOptions{Folder: mailer.FolderInbox, Top: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var target mailer.Message
+	for _, m := range list {
+		if m.Subject == "remove" {
+			target = m
+		}
+	}
+	result, err := client.Delete(context.Background(), testCred(), []mailer.MessageRef{
+		{ID: target.ID, IDMode: target.IDMode, Folder: mailer.FolderInbox},
+	}, mailer.DeleteModeMove)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Succeeded != 1 {
+		t.Fatalf("结果 = %+v", result)
+	}
+
+	after, err := client.List(context.Background(), testCred(),
+		mailer.ListOptions{Folder: mailer.FolderInbox, Top: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after) != 1 || after[0].Subject != "keep" {
+		t.Errorf("删除后收件箱剩 %d 封：%+v", len(after), after)
+	}
+	data, err := ts.user.Status("Trash", &imap.StatusOptions{NumMessages: true, NumUnseen: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data.NumMessages == nil || *data.NumMessages != 1 {
+		t.Errorf("已删除里应有 1 封，实际 %v", data.NumMessages)
+	}
+	// 移动前标了 \Seen，所以已删除里的这封不能算未读。
+	if data.NumUnseen == nil || *data.NumUnseen != 0 {
+		t.Errorf("移入已删除的信应为已读，实际未读 %v", data.NumUnseen)
+	}
+}
+
+// purge 即使服务器上有已删除邮件夹也直接清除，不移动。
+func TestDeletePurgeExpungesEvenWithTrash(t *testing.T) {
+	ts := newTestServer(t, map[string][]string{
+		"INBOX": {makeMessage("keep", "1"), makeMessage("remove", "2")},
+		"Trash": {},
+	})
+	client := ts.client()
+
+	list, err := client.List(context.Background(), testCred(),
+		mailer.ListOptions{Folder: mailer.FolderInbox, Top: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var target mailer.Message
+	for _, m := range list {
+		if m.Subject == "remove" {
+			target = m
+		}
+	}
+	result, err := client.Delete(context.Background(), testCred(), []mailer.MessageRef{
+		{ID: target.ID, IDMode: target.IDMode, Folder: mailer.FolderInbox},
+	}, mailer.DeleteModePurge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Succeeded != 1 {
+		t.Fatalf("结果 = %+v", result)
+	}
+
+	after, err := client.List(context.Background(), testCred(),
+		mailer.ListOptions{Folder: mailer.FolderInbox, Top: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after) != 1 {
+		t.Errorf("删除后收件箱剩 %d 封：%+v", len(after), after)
+	}
+	data, err := ts.user.Status("Trash", &imap.StatusOptions{NumMessages: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data.NumMessages == nil || *data.NumMessages != 0 {
+		// purge 不该往已删除里搬信。
+		t.Errorf("purge 后已删除应为空，实际 %v 封", data.NumMessages)
+	}
+}
+
+// 服务器上没有已删除邮件夹时退回真删：删除动作不能因为无处可移而整体失败。
+func TestDeleteWithoutTrashExpunges(t *testing.T) {
 	ts := newTestServer(t, map[string][]string{
 		"INBOX": {makeMessage("keep", "1"), makeMessage("remove", "2")},
 	})
@@ -435,7 +535,7 @@ func TestDeleteExpunges(t *testing.T) {
 	}
 	result, err := client.Delete(context.Background(), testCred(), []mailer.MessageRef{
 		{ID: target.ID, IDMode: target.IDMode, Folder: mailer.FolderInbox},
-	})
+	}, mailer.DeleteModeMove)
 	if err != nil {
 		t.Fatal(err)
 	}

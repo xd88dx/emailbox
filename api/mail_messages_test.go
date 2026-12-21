@@ -58,7 +58,7 @@ func (stubMailClient) MarkRead(_ context.Context, _ mailer.Credential, items []m
 	return mailer.BatchResult{Succeeded: len(items)}, nil
 }
 
-func (stubMailClient) Delete(_ context.Context, _ mailer.Credential, items []mailer.MessageRef) (mailer.BatchResult, error) {
+func (stubMailClient) Delete(_ context.Context, _ mailer.Credential, items []mailer.MessageRef, _ mailer.DeleteMode) (mailer.BatchResult, error) {
 	return mailer.BatchResult{Succeeded: len(items)}, nil
 }
 
@@ -99,7 +99,7 @@ func (c failingMailClient) MarkRead(_ context.Context, _ mailer.Credential, _ []
 	return mailer.BatchResult{}, c.fail()
 }
 
-func (c failingMailClient) Delete(_ context.Context, _ mailer.Credential, _ []mailer.MessageRef) (mailer.BatchResult, error) {
+func (c failingMailClient) Delete(_ context.Context, _ mailer.Credential, _ []mailer.MessageRef, _ mailer.DeleteMode) (mailer.BatchResult, error) {
 	return mailer.BatchResult{}, c.fail()
 }
 

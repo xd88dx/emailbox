@@ -14,7 +14,7 @@ import { forwardRef, useEffect, useMemo, useRef, useState } from "react";
 import { isTerminal, jobApi } from "@/api/jobs";
 import { mailApi, type TenantRef } from "@/api/mail";
 import { MailSettingsDialog } from "@/components/mail/MailSettingsDialog";
-import type { DefaultFolder } from "@/lib/mailPrefs";
+import type { AccountSortRule, DefaultFolder, DeleteMode } from "@/lib/mailPrefs";
 import { useAsyncAction } from "@/lib/useAsyncAction";
 import { useJobStore } from "@/store/jobStore";
 import { useSelectionStore } from "@/store/selectionStore";
@@ -48,6 +48,12 @@ interface MailToolbarProps {
   // 这里只负责把它和设置弹窗连起来。
   showReadFilter: boolean;
   onShowReadFilterChange: (visible: boolean) => void;
+  // 账号列表的排序规则。同上，偏好存在 localStorage，这里只转交给设置弹窗。
+  accountSort: AccountSortRule;
+  onAccountSortChange: (rule: AccountSortRule) => void;
+  // 删邮件时的处置方式。同上，偏好存在 localStorage，这里只转交给设置弹窗。
+  deleteMode: DeleteMode;
+  onDeleteModeChange: (mode: DeleteMode) => void;
 }
 
 // 用 forwardRef 保持与 Phosphor 图标同一个类型,Kumo 的 icon prop 只接受图标组件。
@@ -71,6 +77,10 @@ export function MailToolbar({
   onDefaultFolderChange,
   showReadFilter,
   onShowReadFilterChange,
+  accountSort,
+  onAccountSortChange,
+  deleteMode,
+  onDeleteModeChange,
 }: MailToolbarProps) {
   // 稳定引用：取回 Set 再 useMemo 成数组。直接在选择器里 Array.from
   // 会让 zustand v5 的快照每次都不同，进而无限重渲染（AGENTS.md §6.3）。
@@ -235,6 +245,10 @@ export function MailToolbar({
           onDefaultFolderChange={onDefaultFolderChange}
           showReadFilter={showReadFilter}
           onShowReadFilterChange={onShowReadFilterChange}
+          accountSort={accountSort}
+          onAccountSortChange={onAccountSortChange}
+          deleteMode={deleteMode}
+          onDeleteModeChange={onDeleteModeChange}
           autoRunning={autoRunning}
           onAutoRefreshEnabled={onAutoRefreshEnabled}
         />

@@ -32,6 +32,9 @@ func NewMessageHandler(s *service.MessageService, t *service.TranslationService)
 // batchRequest 是批量标已读/删除的请求体。
 type batchRequest struct {
 	Items []mailer.MessageRef `json:"items"`
+	// Mode 只有删除用到：move（移入已删除）或 purge（真删）。
+	// 空值与非法值由 NormalizeDeleteMode 回落到 move。
+	Mode string `json:"mode"`
 }
 
 // maxBatchItems 限制单次批量操作的条数。放开的话一个请求就能让远端调用跑几分钟，
@@ -223,16 +226,26 @@ func uniqueName(used map[string]int, name string) string {
 }
 
 func (h *MessageHandler) MarkRead(c *echo.Context) error {
-	return h.runBatch(c, h.service.MarkRead)
+	return h.runBatch(c, func(
+		ctx context.Context, tenantID, accountID string, items []mailer.MessageRef, _ mailer.DeleteMode,
+	) (mailer.BatchResult, error) {
+		return h.service.MarkRead(ctx, tenantID, accountID, items)
+	})
 }
 
 func (h *MessageHandler) Delete(c *echo.Context) error {
-	return h.runBatch(c, h.service.Delete)
+	return h.runBatch(c, func(
+		ctx context.Context, tenantID, accountID string, items []mailer.MessageRef, mode mailer.DeleteMode,
+	) (mailer.BatchResult, error) {
+		return h.service.Delete(ctx, tenantID, accountID, items, mode)
+	})
 }
 
 func (h *MessageHandler) runBatch(
 	c *echo.Context,
-	run func(ctx context.Context, tenantID, accountID string, items []mailer.MessageRef) (mailer.BatchResult, error),
+	run func(
+		ctx context.Context, tenantID, accountID string, items []mailer.MessageRef, mode mailer.DeleteMode,
+	) (mailer.BatchResult, error),
 ) error {
 	var req batchRequest
 	if err := c.Bind(&req); err != nil {
@@ -245,7 +258,8 @@ func (h *MessageHandler) runBatch(
 		return failure(c, http.StatusBadRequest,
 			fmt.Errorf("单次最多 %d 封，更多请用批量任务", maxBatchItems))
 	}
-	result, err := run(c.Request().Context(), c.Param("tenantID"), c.Param("accountID"), req.Items)
+	mode := mailer.NormalizeDeleteMode(req.Mode)
+	result, err := run(c.Request().Context(), c.Param("tenantID"), c.Param("accountID"), req.Items, mode)
 	if err != nil {
 		return mailError(c, err)
 	}

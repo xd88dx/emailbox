@@ -168,7 +168,7 @@ func (c *Client) Attachment(
 func (c *Client) MarkRead(
 	ctx context.Context, cred mailer.Credential, items []mailer.MessageRef,
 ) (mailer.BatchResult, error) {
-	return c.batchOp(ctx, cred, items, func(s *session, numSet imap.NumSet) error {
+	return c.batchOp(ctx, cred, items, func(s *session, _ folderGroup, numSet imap.NumSet) error {
 		return s.imap.Store(numSet, &imap.StoreFlags{
 			Op:     imap.StoreFlagsAdd,
 			Silent: true,
@@ -179,36 +179,101 @@ func (c *Client) MarkRead(
 
 // Delete 实现 mailer.Client。
 //
-// IMAP 的删除是「打 \Deleted 标记 + EXPUNGE」两步。只打标记不 EXPUNGE 的话
-// 邮件还在，用户会以为没删掉；而 EXPUNGE 是对整个邮箱生效的，
-// 所以必须在打完本批标记后立刻执行，不能攒到最后。
+// move：先标为已读，再移入该账号的已删除邮件夹——用户点错还有地方找回。
+// purge：跳过移动，直接清除（\Deleted + EXPUNGE）。
+// move 语义下两处例外走真删：
+//  1. 邮件本来就在已删除邮件夹里：在那里再删一次就是清空，这是邮件客户端的通行语义；
+//  2. 服务器上找不到已删除邮件夹：无处可移，退回真删，让删除动作不至于整体失败。
 func (c *Client) Delete(
-	ctx context.Context, cred mailer.Credential, items []mailer.MessageRef,
+	ctx context.Context, cred mailer.Credential, items []mailer.MessageRef, mode mailer.DeleteMode,
 ) (mailer.BatchResult, error) {
-	return c.batchOp(ctx, cred, items, func(s *session, numSet imap.NumSet) error {
-		if err := s.imap.Store(numSet, &imap.StoreFlags{
-			Op:     imap.StoreFlagsAdd,
-			Silent: true,
-			Flags:  []imap.Flag{imap.FlagDeleted},
-		}, nil).Close(); err != nil {
+	return c.batchOp(ctx, cred, items, func(s *session, group folderGroup, numSet imap.NumSet) error {
+		markSeen := func() error {
+			return s.imap.Store(numSet, &imap.StoreFlags{
+				Op:     imap.StoreFlagsAdd,
+				Silent: true,
+				Flags:  []imap.Flag{imap.FlagSeen},
+			}, nil).Close()
+		}
+		if mode == mailer.DeleteModePurge ||
+			group.folder == mailer.FolderDeleted {
+			return expungeSelected(s, numSet)
+		}
+		target, ok := c.deletedMailbox(s, cred)
+		if !ok {
+			// 标已读尽力而为：这里的主操作是清除，标不上不该拦着删除。
+			_ = markSeen()
+			return expungeSelected(s, numSet)
+		}
+		// 先标已读再移动：MOVE/COPY 原样带走标记，挪过去的信不能再挂着未读。
+		if err := markSeen(); err != nil {
 			return err
 		}
-		if uidSet, ok := numSet.(imap.UIDSet); ok && s.imap.Caps().Has(imap.CapUIDPlus) {
-			// UIDPLUS 的 UID EXPUNGE 只清掉指定的那些，
-			// 不会顺手清掉别的客户端刚标上 \Deleted 的邮件。
-			return s.imap.UIDExpunge(uidSet).Close()
+		if s.imap.Caps().Has(imap.CapMove) {
+			_, err := s.imap.Move(numSet, target).Wait()
+			return err
 		}
-		return s.imap.Expunge().Close()
+		// 服务器不支持 MOVE（RFC 6851）：COPY 会连同刚标的 \Seen 一起复制过去，
+		// 再对原件真删，效果与 MOVE 等价。
+		if _, err := s.imap.Copy(numSet, target).Wait(); err != nil {
+			return err
+		}
+		return expungeSelected(s, numSet)
 	})
+}
+
+// expungeSelected 对当前选中的邮箱执行真删：打 \Deleted 后立刻清除。
+// EXPUNGE 对整个邮箱生效，所以必须在打完本批标记后立刻执行，不能攒到最后。
+func expungeSelected(s *session, numSet imap.NumSet) error {
+	if err := s.imap.Store(numSet, &imap.StoreFlags{
+		Op:     imap.StoreFlagsAdd,
+		Silent: true,
+		Flags:  []imap.Flag{imap.FlagDeleted},
+	}, nil).Close(); err != nil {
+		return err
+	}
+	if uidSet, ok := numSet.(imap.UIDSet); ok && s.imap.Caps().Has(imap.CapUIDPlus) {
+		// UIDPLUS 的 UID EXPUNGE 只清掉指定的那些，
+		// 不会顺手清掉别的客户端刚标上 \Deleted 的邮件。
+		return s.imap.UIDExpunge(uidSet).Close()
+	}
+	return s.imap.Expunge().Close()
+}
+
+// deletedMailbox 找出该账号已删除邮件夹的真实名字（可能是 Trash、
+// 「已删除邮件」等任何别名，见 folders.go）。找不到返回 false。
+//
+// 只 LIST 不 SELECT：此刻选中的还是源邮件夹，SELECT 别的邮件夹
+// 会让接下来的 MOVE/COPY 作用在错误的位置上。
+func (c *Client) deletedMailbox(s *session, cred mailer.Credential) (string, bool) {
+	mailboxes, err := listMailboxes(s.imap)
+	if err != nil {
+		return "", false
+	}
+	known := make(map[string]bool, len(mailboxes))
+	for _, name := range mailboxes {
+		known[name] = true
+	}
+	for _, name := range FolderCandidates(providerCode(cred), mailer.FolderDeleted) {
+		if known[name] {
+			return name, true
+		}
+	}
+	if matches := MatchFolders(mailer.FolderDeleted, mailboxes); len(matches) > 0 {
+		return matches[0].Name, true
+	}
+	return "", false
 }
 
 // batchOp 把一批邮件按邮件夹分组，每个邮件夹 SELECT 一次后批量执行。
 //
 // 按邮件夹分组是必要的：IMAP 一次只能选中一个邮箱，
 // 逐封 SELECT 的话删 100 封信要 SELECT 100 次。
+// apply 能拿到组里的邮件夹：Delete 要用它区分「删别的邮件夹→移入已删除」
+// 和「在已删除里再删→真删」两种语义。
 func (c *Client) batchOp(
 	ctx context.Context, cred mailer.Credential, items []mailer.MessageRef,
-	apply func(*session, imap.NumSet) error,
+	apply func(*session, folderGroup, imap.NumSet) error,
 ) (mailer.BatchResult, error) {
 	if len(items) == 0 {
 		return mailer.BatchResult{}, nil
@@ -239,7 +304,7 @@ func (c *Client) batchOp(
 				if len(batch.refs) == 0 {
 					continue
 				}
-				err := apply(s, batch.numSet)
+				err := apply(s, group, batch.numSet)
 				for _, item := range batch.refs {
 					if err != nil {
 						result.Failed++

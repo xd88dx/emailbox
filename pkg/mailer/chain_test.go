@@ -48,7 +48,7 @@ func (f *fakeClient) MarkRead(context.Context, Credential, []MessageRef) (BatchR
 	}
 	return BatchResult{Succeeded: 1}, nil
 }
-func (f *fakeClient) Delete(context.Context, Credential, []MessageRef) (BatchResult, error) {
+func (f *fakeClient) Delete(context.Context, Credential, []MessageRef, DeleteMode) (BatchResult, error) {
 	f.calls++
 	if f.err != nil {
 		return BatchResult{}, f.err
@@ -122,7 +122,7 @@ func TestChainFallbackAppliesToEveryMethod(t *testing.T) {
 			return err
 		}},
 		{"MarkRead", func(c *Chain) error { _, err := c.MarkRead(context.Background(), cred, nil); return err }},
-		{"Delete", func(c *Chain) error { _, err := c.Delete(context.Background(), cred, nil); return err }},
+		{"Delete", func(c *Chain) error { _, err := c.Delete(context.Background(), cred, nil, DeleteModeMove); return err }},
 		{"RefreshToken", func(c *Chain) error { return c.RefreshToken(context.Background(), cred) }},
 	}
 	for _, tc := range calls {

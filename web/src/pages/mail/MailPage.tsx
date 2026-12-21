@@ -24,7 +24,7 @@ import { MessageDetail } from "@/components/mail/MessageDetail";
 import { MessageList } from "@/components/mail/MessageList";
 import { refKey } from "@/components/mail/messageRef";
 import { useAutoRefresh } from "@/lib/useAutoRefresh";
-import { useDefaultFolder, useShowReadFilter } from "@/lib/mailPrefs";
+import { useAccountSort, useDefaultFolder, useDeleteMode, useShowReadFilter } from "@/lib/mailPrefs";
 import { useAuthStore } from "@/store/authStore";
 import { useJobStore } from "@/store/jobStore";
 import { useSelectionStore } from "@/store/selectionStore";
@@ -131,6 +131,12 @@ export default function MailPage({ scope }: MailPageProps = {}) {
   // 邮件列表顶部那组已读筛选是否显示。和默认分类一样只存本机偏好：
   // 它是「我想不想看见这个控件」，不是业务数据。
   const [showReadFilter, setShowReadFilter] = useShowReadFilter();
+  // 账号列表的排序规则（本机偏好）。未读置顶是后端 ORDER BY 里的固定前缀，
+  // 这里只决定两个分区内部按什么键排：添加时间取 desc（最新在前），地址取 asc。
+  const [accountSort, setAccountSort] = useAccountSort();
+  // 删邮件的处置方式（本机偏好）。删信动作在 MessageBatchActions 里直接读同一
+  // 份偏好；这里只是为了把当前值与修改入口转交给设置弹窗。
+  const [deleteMode, setDeleteMode] = useDeleteMode();
 
   // 分组与统计只在换租户或任务结束/批量操作后重取:它们与筛选条件无关。
   // 之前它们和账号列表串在同一个 Promise.all 里,每切换一次状态都要等
@@ -170,6 +176,10 @@ export default function MailPage({ scope }: MailPageProps = {}) {
           q: query || undefined,
           status: status || undefined,
           refresh_status: refreshStatus || undefined,
+          // 排序键由本机偏好决定。未读邮箱置顶（未读区域 + 默认区域两个分区）
+          // 由后端每条分页查询里的 (unread_count > 0) DESC 前缀保证，不用传参。
+          sort: accountSort,
+          order: accountSort === "email" ? "asc" : "desc",
           page,
           limit: perPage,
         });
@@ -191,7 +201,7 @@ export default function MailPage({ scope }: MailPageProps = {}) {
     return () => {
       ignore = true;
     };
-  }, [tenantID, groupID, query, status, refreshStatus, page, perPage, reloadToken, accountsToken]);
+  }, [tenantID, groupID, query, status, refreshStatus, accountSort, page, perPage, reloadToken, accountsToken]);
 
   // 换筛选条件要做两件事：清空选中集、回到第 1 页。
   //
@@ -385,6 +395,10 @@ export default function MailPage({ scope }: MailPageProps = {}) {
           onDefaultFolderChange={setDefaultFolder}
           showReadFilter={showReadFilter}
           onShowReadFilterChange={setShowReadFilter}
+          accountSort={accountSort}
+          onAccountSortChange={setAccountSort}
+          deleteMode={deleteMode}
+          onDeleteModeChange={setDeleteMode}
         />
       }
       status={<MailStatusBar stats={stats} />}

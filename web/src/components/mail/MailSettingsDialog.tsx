@@ -6,12 +6,19 @@ import {
   DialogRoot,
   DialogTitle,
 } from "@cloudflare/kumo/components/dialog";
-import { Radio } from "@cloudflare/kumo/components/radio";
+import { Select } from "@cloudflare/kumo/components/select";
 import { Switch } from "@cloudflare/kumo/components/switch";
 import { GearSix, X } from "@phosphor-icons/react";
 import { useState } from "react";
 import { AutoRefreshControl } from "@/components/mail/AutoRefreshControl";
-import { DEFAULT_FOLDER_OPTIONS, type DefaultFolder } from "@/lib/mailPrefs";
+import {
+  ACCOUNT_SORT_OPTIONS,
+  DEFAULT_FOLDER_OPTIONS,
+  DELETE_MODE_OPTIONS,
+  type AccountSortRule,
+  type DefaultFolder,
+  type DeleteMode,
+} from "@/lib/mailPrefs";
 
 interface MailSettingsDialogProps {
   defaultFolder: DefaultFolder;
@@ -19,6 +26,13 @@ interface MailSettingsDialogProps {
   // 邮件列表顶部那组「全部 / 未读 / 已读」是否显示。
   showReadFilter: boolean;
   onShowReadFilterChange: (visible: boolean) => void;
+  // 账号列表的排序规则。未读置顶不在选项里——它是后端 ORDER BY 的固定前缀，
+  // 这里只决定两个分区（未读区域/默认区域）内部按什么键排。
+  accountSort: AccountSortRule;
+  onAccountSortChange: (rule: AccountSortRule) => void;
+  // 删邮件时的处置方式：已读转移（移入已删除）或永久删除。
+  deleteMode: DeleteMode;
+  onDeleteModeChange: (mode: DeleteMode) => void;
   autoRunning: boolean;
   onAutoRefreshEnabled: () => void;
 }
@@ -30,6 +44,10 @@ export function MailSettingsDialog({
   onDefaultFolderChange,
   showReadFilter,
   onShowReadFilterChange,
+  accountSort,
+  onAccountSortChange,
+  deleteMode,
+  onDeleteModeChange,
   autoRunning,
   onAutoRefreshEnabled,
 }: MailSettingsDialogProps) {
@@ -62,29 +80,81 @@ export function MailSettingsDialog({
           </div>
 
           <div className="flex flex-col gap-6 p-6">
-            <section className="flex flex-col gap-3">
+            <section className="flex flex-col gap-2">
+              <div className="flex flex-col gap-1">
+                <h3 className="text-sm font-medium text-kumo-default">邮箱排序</h3>
+                <DialogDescription className="text-xs text-kumo-subtle">
+                  未读邮箱始终置顶，其余按所选规则排列。
+                </DialogDescription>
+              </div>
+              {/* 偏好都是二选一的小集合，用与筛选栏同款的 Select：占位小、样式统一，
+                  不需要 Radio 卡片那种说明逐项铺开的版式。 */}
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs text-kumo-default">排序规则</span>
+                <Select
+                  className="w-44"
+                  size="sm"
+                  aria-label="邮箱排序规则"
+                  items={ACCOUNT_SORT_OPTIONS.map((option) => ({
+                    label: option.label,
+                    value: option.value,
+                  }))}
+                  value={accountSort}
+                  onValueChange={(value: string | null) =>
+                    onAccountSortChange((value ?? "created_at") as AccountSortRule)
+                  }
+                />
+              </div>
+            </section>
+
+            <section className="flex flex-col gap-2 border-t border-kumo-line pt-5">
+              <div className="flex flex-col gap-1">
+                <h3 className="text-sm font-medium text-kumo-default">删除偏好</h3>
+                <DialogDescription className="text-xs text-kumo-subtle">
+                  已读转移可从已删除找回，永久删除不可恢复。
+                </DialogDescription>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs text-kumo-default">删除方式</span>
+                <Select
+                  className="w-44"
+                  size="sm"
+                  aria-label="删除方式"
+                  items={DELETE_MODE_OPTIONS.map((option) => ({
+                    label: option.label,
+                    value: option.value,
+                  }))}
+                  value={deleteMode}
+                  onValueChange={(value: string | null) =>
+                    onDeleteModeChange((value ?? "move") as DeleteMode)
+                  }
+                />
+              </div>
+            </section>
+
+            <section className="flex flex-col gap-2 border-t border-kumo-line pt-5">
               <div className="flex flex-col gap-1">
                 <h3 className="text-sm font-medium text-kumo-default">信箱偏好</h3>
                 <DialogDescription className="text-xs text-kumo-subtle">
-                  下次打开邮箱时默认停在哪个分类。在邮件栏里切换分类只影响当前视图，不会改这里。
+                  下次打开邮箱时默认停在这里。
                 </DialogDescription>
               </div>
-              <Radio.Group
-                aria-label="默认打开分类"
-                appearance="card"
-                orientation="horizontal"
-                value={defaultFolder}
-                onValueChange={(value: string) => onDefaultFolderChange(value as DefaultFolder)}
-              >
-                {DEFAULT_FOLDER_OPTIONS.map((option) => (
-                  <Radio.Item
-                    key={option.value}
-                    value={option.value}
-                    label={option.label}
-                    description={option.description}
-                  />
-                ))}
-              </Radio.Group>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs text-kumo-default">默认打开分类</span>
+                <Select
+                  className="w-44"
+                  size="sm"
+                  aria-label="默认打开分类"
+                  items={DEFAULT_FOLDER_OPTIONS.map((option) => ({
+                    label: option.label,
+                    value: option.value,
+                  }))}
+                  value={defaultFolder}
+                  onValueChange={(value: string | null) =>
+                    onDefaultFolderChange((value ?? "inbox") as DefaultFolder)
+                  }
+                />
+              </div>
             </section>
 
             <section className="flex flex-col gap-2 border-t border-kumo-line pt-5">
