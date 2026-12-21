@@ -1,11 +1,12 @@
 import { Button } from "@cloudflare/kumo/components/button";
+import { lazyWithReload } from "@/lib/chunkReload";
 import { LayerCard } from "@cloudflare/kumo/components/layer-card";
 import { Key } from "@phosphor-icons/react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { mailApi, type MailAccount, type TenantRef } from "@/api/mail";
 // 重新授权弹窗选中账号才打开，不进令牌页首屏 chunk。
-const ReauthorizationDialog = lazy(() =>
+const ReauthorizationDialog = lazyWithReload(() =>
   import("@/components/mail/ReauthorizationDialog").then((m) => ({
     default: m.ReauthorizationDialog,
   })),

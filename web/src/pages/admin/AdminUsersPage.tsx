@@ -1,9 +1,10 @@
 import { Button } from "@cloudflare/kumo/components/button";
+import { lazyWithReload } from "@/lib/chunkReload";
 import { Input } from "@cloudflare/kumo/components/input";
 import { LayerCard } from "@cloudflare/kumo/components/layer-card";
 import { Pagination } from "@cloudflare/kumo/components/pagination";
 import { Select } from "@cloudflare/kumo/components/select";
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { adminApi, type AdminUser } from "@/api/admin";
 import { PageShell } from "@/components/layout/PageShell";
@@ -12,7 +13,7 @@ import { useAsyncAction } from "@/lib/useAsyncAction";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
 // 分配套餐弹窗点开才加载，不进用户列表首屏。
-const AssignPlanDialog = lazy(() =>
+const AssignPlanDialog = lazyWithReload(() =>
   import("@/components/admin/AssignPlanDialog").then((m) => ({ default: m.AssignPlanDialog })),
 );
 import { useAuthStore } from "@/store/authStore";

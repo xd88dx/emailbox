@@ -1,4 +1,4 @@
-import { lazy } from "react";
+import { lazyWithReload } from "@/lib/chunkReload";
 
 // 页面级代码分割的加载器集中在这里，而不是写在 router/index.tsx 里：
 // 侧边栏要能在鼠标悬停 / 键盘聚焦时预加载目标页面，而 router/index.tsx
@@ -60,21 +60,21 @@ export function preloadRoute(path: string): void {
 // 懒加载组件本体也放这里：router/index.tsx 只导出 router，
 // 把 lazy 组件定义在那边会触发 react-refresh 的 only-export-components 警告。
 export const Pages = {
-  Home: lazy(pageLoaders.home),
-  Pricing: lazy(pageLoaders.pricing),
-  Login: lazy(pageLoaders.login),
-  Register: lazy(pageLoaders.register),
-  Profile: lazy(pageLoaders.profile),
-  Security: lazy(pageLoaders.security),
-  Privacy: lazy(pageLoaders.privacy),
-  Terms: lazy(pageLoaders.terms),
-  Mail: lazy(pageLoaders.mail),
-  Import: lazy(pageLoaders.import),
-  Tokens: lazy(pageLoaders.tokens),
-  Usage: lazy(pageLoaders.usage),
-  Api: lazy(pageLoaders.api),
-  AdminOverview: lazy(pageLoaders.adminOverview),
-  AdminUsers: lazy(pageLoaders.adminUsers),
-  AdminPlans: lazy(pageLoaders.adminPlans),
-  AdminTenantMail: lazy(pageLoaders.adminTenantMail),
+  Home: lazyWithReload(pageLoaders.home),
+  Pricing: lazyWithReload(pageLoaders.pricing),
+  Login: lazyWithReload(pageLoaders.login),
+  Register: lazyWithReload(pageLoaders.register),
+  Profile: lazyWithReload(pageLoaders.profile),
+  Security: lazyWithReload(pageLoaders.security),
+  Privacy: lazyWithReload(pageLoaders.privacy),
+  Terms: lazyWithReload(pageLoaders.terms),
+  Mail: lazyWithReload(pageLoaders.mail),
+  Import: lazyWithReload(pageLoaders.import),
+  Tokens: lazyWithReload(pageLoaders.tokens),
+  Usage: lazyWithReload(pageLoaders.usage),
+  Api: lazyWithReload(pageLoaders.api),
+  AdminOverview: lazyWithReload(pageLoaders.adminOverview),
+  AdminUsers: lazyWithReload(pageLoaders.adminUsers),
+  AdminPlans: lazyWithReload(pageLoaders.adminPlans),
+  AdminTenantMail: lazyWithReload(pageLoaders.adminTenantMail),
 };

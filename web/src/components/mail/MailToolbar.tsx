@@ -1,4 +1,5 @@
 import { Button, LinkButton } from "@cloudflare/kumo/components/button";
+import { lazyWithReload } from "@/lib/chunkReload";
 import {
   ArrowsClockwise,
   CircleNotch,
@@ -11,7 +12,7 @@ import {
   GearSix,
   type IconProps,
 } from "@phosphor-icons/react";
-import { forwardRef, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { isTerminal, jobApi } from "@/api/jobs";
 import { mailApi, type TenantRef } from "@/api/mail";
 import type { AccountSortRule, DefaultFolder, DeleteMode } from "@/lib/mailPrefs";
@@ -57,7 +58,7 @@ interface MailToolbarProps {
 }
 
 // 设置弹窗点齿轮才打开，本体（含自动刷新控件）不进工作台首屏 chunk。
-const MailSettingsDialog = lazy(() =>
+const MailSettingsDialog = lazyWithReload(() =>
   import("@/components/mail/MailSettingsDialog").then((m) => ({ default: m.MailSettingsDialog })),
 );
 

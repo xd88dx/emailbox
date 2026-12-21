@@ -1,15 +1,16 @@
 import { Button } from "@cloudflare/kumo/components/button";
+import { lazyWithReload } from "@/lib/chunkReload";
 import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
 import { Input } from "@cloudflare/kumo/components/input";
 import { Select } from "@cloudflare/kumo/components/select";
 import { CaretUpDown, GearSix, X } from "@phosphor-icons/react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import type { AccountStatus, MailGroupNode, TenantRef } from "@/api/mail";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import { groupSelectItems } from "./groupOptions";
 
 // 分组管理弹窗只在点「管理」时才需要，不进工作台首屏 chunk。
-const GroupManagerDialog = lazy(() =>
+const GroupManagerDialog = lazyWithReload(() =>
   import("./GroupManagerDialog").then((m) => ({ default: m.GroupManagerDialog })),
 );
 

@@ -1,6 +1,7 @@
 import { Button } from "@cloudflare/kumo/components/button";
+import { lazyWithReload } from "@/lib/chunkReload";
 import { CaretLeft, CaretRight, Plus } from "@phosphor-icons/react";
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import {
   asScope,
   mailApi,
@@ -13,10 +14,10 @@ import { tenantApi } from "@/api/tenant";
 import { useAsyncAction } from "@/lib/useAsyncAction";
 import { CompactMailFilters } from "./CompactMailFilters";
 // 分组增删改弹窗点开才加载，不进工作台首屏 chunk。
-const GroupDeleteDialog = lazy(() =>
+const GroupDeleteDialog = lazyWithReload(() =>
   import("./GroupDeleteDialog").then((m) => ({ default: m.GroupDeleteDialog })),
 );
-const GroupFormDialog = lazy(() =>
+const GroupFormDialog = lazyWithReload(() =>
   import("./GroupFormDialog").then((m) => ({ default: m.GroupFormDialog })),
 );
 import { GroupList } from "./GroupList";

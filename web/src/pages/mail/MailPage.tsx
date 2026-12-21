@@ -1,4 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { lazyWithReload } from "@/lib/chunkReload";
 import { useSearchParams } from "react-router-dom";
 import { isTerminal, jobApi, type RefreshStats } from "@/api/jobs";
 import {
@@ -41,12 +42,12 @@ const loadMessageList = () =>
   import("@/components/mail/MessageList").then((m) => ({ default: m.MessageList }));
 const loadMessageDetail = () =>
   import("@/components/mail/MessageDetail").then((m) => ({ default: m.MessageDetail }));
-const MessageList = lazy(loadMessageList);
-const MessageDetail = lazy(loadMessageDetail);
-const ExportDialog = lazy(() =>
+const MessageList = lazyWithReload(loadMessageList);
+const MessageDetail = lazyWithReload(loadMessageDetail);
+const ExportDialog = lazyWithReload(() =>
   import("@/components/mail/ExportDialog").then((m) => ({ default: m.ExportDialog })),
 );
-const AccountDrawer = lazy(() =>
+const AccountDrawer = lazyWithReload(() =>
   import("@/components/mail/AccountDrawer").then((m) => ({ default: m.AccountDrawer })),
 );
 
