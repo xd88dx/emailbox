@@ -28,6 +28,9 @@ var (
 	// ErrCheckoutStale 表示同一个幂等键对应的结账已失败或过期。
 	// 不在原记录上重来：那个键在 Waffo 侧已经缓存了旧会话（24 小时），换新键才安全。
 	ErrCheckoutStale = errors.New("这次结账已失效，请重新发起")
+	// ErrCheckoutExists 表示已有另一个 pending 结账（并发双开被唯一索引挡下），
+	// 或同一幂等键被用于不同价格。
+	ErrCheckoutExists = errors.New("已有正在进行的结账，请先完成或等待其过期")
 	// ErrWebhookUnprocessable 是重试也救不回来的事件（找不到租户、价格、归属冲突）。
 	// 这类事件记为 failed 并回 2xx：让 Waffo 重试三遍只会得到三次同样的失败。
 	ErrWebhookUnprocessable = errors.New("webhook 事件无法处理")

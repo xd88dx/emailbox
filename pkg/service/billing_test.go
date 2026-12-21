@@ -241,6 +241,15 @@ func TestCheckoutKeepsBuyerTokenOutOfDatabase(t *testing.T) {
 	if session["successUrl"] != "https://mail.example.com/settings/usage?billing=success" {
 		t.Errorf("successUrl = %v，期望按请求域名推导", session["successUrl"])
 	}
+	// 同一租户同时只允许一个 pending 结账（000029 部分唯一索引）：
+	// 换新键再开必须先让旧会话过期，否则会被 ErrCheckoutExists 挡下。
+	if _, err := f.svc.CreateCheckout(ctx, f.tenantID, f.userID, f.proPrice, "key-2", "http://localhost:5173"); !errors.Is(err, service.ErrCheckoutExists) {
+		t.Fatalf("已有 pending 时换键再开应被挡，实际 err = %v", err)
+	}
+	stored.Status = "expired"
+	if err := f.store.UpdateCheckout(ctx, *stored); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := f.svc.CreateCheckout(ctx, f.tenantID, f.userID, f.proPrice, "key-2", "http://localhost:5173"); err != nil {
 		t.Fatal(err)
 	}

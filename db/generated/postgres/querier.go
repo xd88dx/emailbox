@@ -121,6 +121,10 @@ type Querier interface {
 	DeleteSession(ctx context.Context, id string) (int64, error)
 	DeleteSessionsByUserID(ctx context.Context, userID string) error
 	DeleteTenantMemberKeepingOwner(ctx context.Context, arg DeleteTenantMemberKeepingOwnerParams) (int64, error)
+	// Expire pending checkouts past their expiry (or created before the
+	// cutoff when expires_at was never written), so a stale pending row
+	// cannot block new checkouts via the one-pending unique index.
+	ExpireStaleCheckouts(ctx context.Context, arg ExpireStaleCheckoutsParams) (int64, error)
 	FinishJob(ctx context.Context, arg FinishJobParams) (int64, error)
 	FinishJobItem(ctx context.Context, arg FinishJobItemParams) error
 	GetAPIKeyByHash(ctx context.Context, tokenHash string) (TenantApiKey, error)

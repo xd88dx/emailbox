@@ -114,3 +114,12 @@ UPDATE tenant_quotas
 SET plan_id = (SELECT id FROM plans WHERE is_default = 1 ORDER BY created_at LIMIT 1),
     plan_source = 'admin', subscription_id = NULL, updated_at = CURRENT_TIMESTAMP
 WHERE tenant_id = ? AND plan_source = 'subscription' AND subscription_id = ?;
+
+-- Expire pending checkouts past their expiry (or created before the
+-- cutoff when expires_at was never written), so a stale pending row
+-- cannot block new checkouts via the one-pending unique index.
+-- name: ExpireStaleCheckouts :execrows
+UPDATE billing_checkout_sessions
+SET status = 'expired', updated_at = CURRENT_TIMESTAMP
+WHERE tenant_id = ? AND status = 'pending'
+  AND ((expires_at IS NOT NULL AND expires_at < ?) OR created_at < ?);

@@ -2,9 +2,9 @@ package graph
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
 	"strings"
 	"time"
@@ -296,27 +296,64 @@ func buildGraphDetail(raw graphMessage, folder mailer.Folder) *mailer.Detail {
 }
 
 // Attachment 实现 mailer.Client。idMode 对 Graph 无意义，仅为满足接口。
+//
+// 流式两步：先 $select 取元数据（不含 contentBytes），再 GET .../$value
+// 拿原始字节流。旧实现取 contentBytes 的 base64 全量解码进内存，
+// 大附件或多人并发下载会把进程内存打爆。
+// 流一旦交到调用方，读失败不再重试/换代理——已经发出的字节无法回滚，
+// withSession 的 failover 只覆盖建流之前的失败。
 func (c *Client) Attachment(
 	ctx context.Context, cred mailer.Credential, _ mailer.Folder, msgID, _, attID string,
 ) (*mailer.Attachment, error) {
 	if strings.TrimSpace(msgID) == "" || strings.TrimSpace(attID) == "" {
 		return nil, newError(mailer.ErrKindProviderError, "缺少邮件 id 或附件 id", 0, nil)
 	}
-	path := "/me/messages/" + url.PathEscape(msgID) + "/attachments/" + url.PathEscape(attID)
+	base := "/me/messages/" + url.PathEscape(msgID) + "/attachments/" + url.PathEscape(attID)
 
 	return withSession(ctx, c, cred, func(ctx context.Context, s *session) (*mailer.Attachment, error) {
 		var raw graphAttachment
-		if err := c.doJSON(ctx, s, "GET", path, nil, &raw); err != nil {
+		metaPath := base + "?$select=id,name,contentType,size,isInline"
+		if err := c.doJSON(ctx, s, "GET", metaPath, nil, &raw); err != nil {
 			return nil, err
 		}
-		content, err := base64.StdEncoding.DecodeString(raw.ContentBytes)
+		body, length, err := c.doStream(ctx, s, base+"/$value")
 		if err != nil {
-			return nil, newError(mailer.ErrKindProviderError, "附件内容解码失败", 0, err)
+			return nil, err
 		}
 		meta := raw.toMeta()
-		if meta.Size == 0 {
-			meta.Size = int64(len(content))
+		if meta.Size == 0 && length > 0 {
+			meta.Size = length
 		}
-		return &mailer.Attachment{AttachmentMeta: meta, Content: content}, nil
+		return &mailer.Attachment{AttachmentMeta: meta, Body: body}, nil
 	})
+}
+
+// doStream 发 GET 并把 2xx 响应体原样交出（调用方负责 Close）。
+// 非 2xx 时读一小段错误体走与 doJSON 相同的分类，避免把错误页当附件发出去。
+func (c *Client) doStream(ctx context.Context, s *session, path string) (io.ReadCloser, int64, error) {
+	req, err := c.newRequest(ctx, s, "GET", path, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	req.Header.Set("Accept", "*/*")
+	resp, err := s.http.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, 0, newError(mailer.ErrKindCanceled, "请求已取消", 0, err)
+		}
+		if mailer.IsProxyAuthenticationError(err) {
+			return nil, 0, newError(mailer.ErrKindProxyFailed,
+				"代理认证失败，请检查代理账号和密码", 0, err)
+		}
+		return nil, 0, newError(mailer.ErrKindNetwork, "请求 Graph 失败", 0, err)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		_ = resp.Body.Close()
+		if resp.StatusCode == 401 {
+			c.cfg.Cache.dropToken(s.token)
+		}
+		return nil, 0, classifyAPIError(resp.StatusCode, raw)
+	}
+	return resp.Body, resp.ContentLength, nil
 }

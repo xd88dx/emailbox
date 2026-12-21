@@ -129,7 +129,7 @@ func withSessionMode[T any](
 		// 构造不出客户端 = 代理配置写错了（协议不支持、URL 非法）。这类错误必须当场报出来：
 		// 顺着候选链滑到直连的话，用户以为流量走着代理，实际是从服务器公网 IP 直连的，
 		// 而这恰恰是最容易触发服务商风控、也最难被发现的一种情况。
-		// 「配置正确但连不上」才走 failover——那是 ProxyCandidates 末尾留直连兜底的本意。
+		// 「配置正确但连不上」才走 failover——那是 ProxyCandidates 多候选 failover 的本意（配了代理绝不直连）。
 		hc, err := c.cfg.Cache.httpClient(proxyURL, c.cfg.Timeout)
 		if err != nil {
 			attempts = append(attempts, mailer.Attempt{

@@ -156,14 +156,14 @@ func TestProxyCandidates(t *testing.T) {
 		want  []string
 	}{
 		{
-			name: "三个都填则依次尝试，末尾补直连",
+			name: "三个都填则依次尝试，配了代理绝不直连",
 			cfg:  ProxyConfig{URL: "socks5://a:1080", Fallback1: "socks5://b:1080", Fallback2: "socks5://c:1080"},
-			want: []string{"socks5://a:1080", "socks5://b:1080", "socks5://c:1080", DirectProxy},
+			want: []string{"socks5://a:1080", "socks5://b:1080", "socks5://c:1080"},
 		},
 		{
 			name: "空串与重复项被剔除",
 			cfg:  ProxyConfig{URL: "socks5://a:1080", Fallback1: "  ", Fallback2: "socks5://a:1080"},
-			want: []string{"socks5://a:1080", DirectProxy},
+			want: []string{"socks5://a:1080"},
 		},
 		{
 			name: "完全没配时只有直连",
@@ -174,7 +174,7 @@ func TestProxyCandidates(t *testing.T) {
 			name:  "占位符展开后才去重：不同账号是不同出口，不能合并",
 			cfg:   ProxyConfig{URL: "socks5://" + MailPlaceholder + "@p:1080", Fallback1: "socks5://" + MailPlaceholder + "@p:1080"},
 			email: "user@x.com",
-			want:  []string{"socks5://user@p:1080", DirectProxy},
+			want:  []string{"socks5://user@p:1080"},
 		},
 	}
 	for _, c := range cases {
@@ -279,5 +279,16 @@ func TestDialTLSClassifiesDialFailure(t *testing.T) {
 	_, err = DialTLS(context.Background(), dialer, "192.0.2.1", 993)
 	if KindOf(err) != ErrKindNetwork {
 		t.Fatalf("错误分类 = %q，期望 network（原始错误：%v）", KindOf(err), err)
+	}
+}
+
+// SSRF 校验：默认拦截内网/元数据地址，ALLOW_PRIVATE_OUTBOUND=true 放行。
+func TestGuardedDialerBlocksPrivate(t *testing.T) {
+	t.Setenv("ALLOW_PRIVATE_OUTBOUND", "")
+	d := guardedDialer(time.Second)
+	for _, addr := range []string{"169.254.169.254:80", "127.0.0.1:993", "10.0.0.1:1080", "192.168.1.1:993"} {
+		if _, err := d.DialContext(context.Background(), "tcp", addr); err == nil {
+			t.Errorf("拨号 %s 应被拦截", addr)
+		}
 	}
 }

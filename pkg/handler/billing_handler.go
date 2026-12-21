@@ -41,7 +41,7 @@ func billingError(c *echo.Context, err error) error {
 	case errors.Is(err, repo.ErrNotFound):
 		return failure(c, http.StatusNotFound, err)
 	case errors.Is(err, service.ErrBillingDisabled), errors.Is(err, service.ErrSubscriptionExists),
-		errors.Is(err, service.ErrCheckoutStale):
+		errors.Is(err, service.ErrCheckoutStale), errors.Is(err, service.ErrCheckoutExists):
 		return failure(c, http.StatusConflict, err)
 	case errors.As(err, &apiErr), errors.As(err, &netErr):
 		slog.Warn("Waffo 请求失败", "path", c.Request().URL.Path,

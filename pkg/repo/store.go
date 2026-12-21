@@ -35,10 +35,9 @@ func NewStore(db *sql.DB, driver string) *Store {
 //
 // 已经在事务里时直接复用当前句柄，不再开一层。这不是优化而是必须：
 // 有些 repo 方法自己就带事务（DeleteTenant 要把软删和清理会话绑在一起），
-// service 把它组合进更大的事务时就会嵌套。而 SQLite 的生产配置只有一个连接
-// （见 pkg/database），内层 BeginTx 会去等一把外层自己攥着、永远不会释放的锁——
-// 表现不是报错，是整个进程静默挂死。PostgreSQL 那边则是拿另一条连接，
-// 两个事务互相看不见对方的未提交数据，症状更隐蔽。
+// service 把它组合进更大的事务时就会嵌套。内层若另开事务，SQLite
+// BEGIN IMMEDIATE 会等外层持有的写锁（busy_timeout 到期才报错），
+// PostgreSQL 则是拿另一条连接、两个事务互相看不见未提交数据。
 //
 // 复用的语义是「内层跟着外层一起成败」，这正是调用方要的：
 // 删用户时清邮箱、删租户、删会话必须是一个原子操作。
@@ -56,8 +55,7 @@ func (s *Store) WithTx(ctx context.Context, fn func(*Store) error) error {
 	} else {
 		child.postgres = s.postgres.WithTx(tx)
 	}
-	// fn panic 时必须回滚，否则连接不会归还；
-	// SQLite 只有一个连接（MaxOpenConns=1），泄漏一次即全局死锁。
+	// fn panic 时必须回滚，否则连接与写锁不会归还。
 	defer func() {
 		if r := recover(); r != nil {
 			if rbErr := tx.Rollback(); rbErr != nil {

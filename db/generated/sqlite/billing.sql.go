@@ -76,6 +76,30 @@ func (q *Queries) CreatePlanPrice(ctx context.Context, arg CreatePlanPriceParams
 	return err
 }
 
+const expireStaleCheckouts = `-- name: ExpireStaleCheckouts :execrows
+UPDATE billing_checkout_sessions
+SET status = 'expired', updated_at = CURRENT_TIMESTAMP
+WHERE tenant_id = ? AND status = 'pending'
+  AND ((expires_at IS NOT NULL AND expires_at < ?) OR created_at < ?)
+`
+
+type ExpireStaleCheckoutsParams struct {
+	TenantID  string
+	ExpiresAt sql.NullTime
+	CreatedAt time.Time
+}
+
+// Expire pending checkouts past their expiry (or created before the
+// cutoff when expires_at was never written), so a stale pending row
+// cannot block new checkouts via the one-pending unique index.
+func (q *Queries) ExpireStaleCheckouts(ctx context.Context, arg ExpireStaleCheckoutsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, expireStaleCheckouts, arg.TenantID, arg.ExpiresAt, arg.CreatedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getBillingSettings = `-- name: GetBillingSettings :one
 SELECT id, enabled, mode, default_currency, updated_by, updated_at FROM billing_settings WHERE id = 1
 `

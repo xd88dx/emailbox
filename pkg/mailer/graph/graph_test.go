@@ -2,7 +2,6 @@ package graph
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -496,24 +495,51 @@ func TestAccessTokenCache(t *testing.T) {
 	}
 }
 
-func TestAttachmentDecodesContent(t *testing.T) {
+func TestAttachmentStreamsValue(t *testing.T) {
 	content := []byte("hello attachment")
 	s := newStub(t)
-	s.apiHandler = func(string, string) (int, http.Header, string) {
-		return 200, jsonHeader(), fmt.Sprintf(
-			`{"id":"att1","name":"a.txt","contentType":"text/plain","contentBytes":%q}`,
-			base64.StdEncoding.EncodeToString(content))
+	s.apiHandler = func(_, path string) (int, http.Header, string) {
+		if strings.HasSuffix(path, "/$value") {
+			return 200, http.Header{"Content-Type": []string{"text/plain"}}, string(content)
+		}
+		// 元数据请求必须 $select 且不含 contentBytes，避免 base64 全量回传。
+		if !strings.Contains(path, "$select=") || strings.Contains(path, "contentBytes") {
+			t.Errorf("元数据路径未正确 $select：%s", path)
+		}
+		return 200, jsonHeader(),
+			`{"id":"att1","name":"a.txt","contentType":"text/plain","size":16}`
 	}
 	a, err := s.client(Config{}).Attachment(context.Background(), testCred(), mailer.FolderInbox, "AAA", mailer.IDModeNone, "att1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(a.Content) != string(content) {
-		t.Errorf("附件内容 = %q", a.Content)
+	if a.Body == nil {
+		t.Fatal("Graph 附件应走 Body 流")
 	}
-	// Graph 偶尔不给 size，用实际长度兜底，否则前端显示 0 字节。
-	if a.Size != int64(len(content)) {
-		t.Errorf("Size = %d，期望 %d", a.Size, len(content))
+	defer func() { _ = a.Body.Close() }()
+	got, err := io.ReadAll(a.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(content) {
+		t.Errorf("附件内容 = %q", got)
+	}
+	if a.Name != "a.txt" || a.Size != 16 {
+		t.Errorf("元数据错误：%+v", a.AttachmentMeta)
+	}
+}
+
+func TestAttachmentValueErrorClassified(t *testing.T) {
+	s := newStub(t)
+	s.apiHandler = func(_, path string) (int, http.Header, string) {
+		if strings.HasSuffix(path, "/$value") {
+			return 404, jsonHeader(), `{"error":{"code":"ErrorItemNotFound","message":"gone"}}`
+		}
+		return 200, jsonHeader(), `{"id":"att1","name":"a.txt","size":1}`
+	}
+	_, err := s.client(Config{}).Attachment(context.Background(), testCred(), mailer.FolderInbox, "AAA", mailer.IDModeNone, "att1")
+	if err == nil {
+		t.Fatal("$value 404 应报错，不能把错误页当附件")
 	}
 }
 
@@ -946,8 +972,8 @@ func TestGraphAPIProxyAuthenticationFailureDoesNotFallBackToDirect(t *testing.T)
 	}
 }
 
-// 代理连不上时要顺着候选链继续试，最后落到直连。
-func TestProxyFailoverFallsBackToDirect(t *testing.T) {
+// 配了代理就绝不直连：代理全挂必须报错，不能泄漏服务器真实 IP。
+func TestProxyFailureNeverFallsBackToDirect(t *testing.T) {
 	s := newStub(t)
 	s.apiHandler = func(string, string) (int, http.Header, string) {
 		return 200, jsonHeader(), `{"value":[]}`
@@ -957,8 +983,8 @@ func TestProxyFailoverFallsBackToDirect(t *testing.T) {
 	cred.Proxy = mailer.ProxyConfig{URL: "socks5://192.0.2.1:1080"}
 
 	c := s.client(Config{Timeout: 300 * time.Millisecond})
-	if _, err := c.List(context.Background(), cred, mailer.ListOptions{Folder: mailer.FolderInbox}); err != nil {
-		t.Fatalf("代理不可用时应当回落到直连：%v", err)
+	if _, err := c.List(context.Background(), cred, mailer.ListOptions{Folder: mailer.FolderInbox}); err == nil {
+		t.Fatal("代理不可用时应当报错，而不是直连兜底")
 	}
 }
 

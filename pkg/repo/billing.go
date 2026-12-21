@@ -185,6 +185,20 @@ func (s *Store) CreateCheckout(ctx context.Context, v model.BillingCheckout) err
 	return normalize(s.postgres.CreateCheckoutSession(ctx, postgresdb.CreateCheckoutSessionParams{ID: v.ID, TenantID: v.TenantID, PlanPriceID: v.PlanPriceID, MerchantExternalID: v.MerchantExternalID, ProviderSessionID: v.ProviderSessionID, IdempotencyKey: v.IdempotencyKey, CheckoutUrl: v.CheckoutURL, Status: v.Status, ExpiresAt: nullableTime(v.ExpiresAt)}))
 }
 
+// ExpireStaleCheckouts 把已过期（或创建超过 cutoff 且从未写 expires_at）的
+// pending 结账置 expired。部分唯一索引下不先清，旧 pending 会永久挡新结账。
+func (s *Store) ExpireStaleCheckouts(ctx context.Context, tenantID string, now, createdBefore time.Time) error {
+	var err error
+	if s.driver == "sqlite" {
+		_, err = s.sqlite.ExpireStaleCheckouts(ctx, sqlitedb.ExpireStaleCheckoutsParams{
+			TenantID: tenantID, ExpiresAt: utcNullTime(now), CreatedAt: createdBefore.UTC()})
+	} else {
+		_, err = s.postgres.ExpireStaleCheckouts(ctx, postgresdb.ExpireStaleCheckoutsParams{
+			TenantID: tenantID, ExpiresAt: utcNullTime(now), CreatedAt: createdBefore.UTC()})
+	}
+	return normalize(err)
+}
+
 func (s *Store) GetCheckoutByIdempotency(ctx context.Context, tenantID, key string) (*model.BillingCheckout, error) {
 	if s.driver == "sqlite" {
 		v, err := s.sqlite.GetCheckoutByIdempotency(ctx, sqlitedb.GetCheckoutByIdempotencyParams{TenantID: tenantID, IdempotencyKey: key})

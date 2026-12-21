@@ -1565,4 +1565,4 @@ parity 用例通过；本地整包启动验证迁移 27 已应用、登录与列
 - 文档：删除语义、限流事实、docker 已知限制与发布工作流、README 版本与安全启动、03 迁移表至 000027、08/09 daily_translate 与价格路由、configuration 默认值、AGENTS 业务码等按代码修正。
 
 验证：go vet 全过；go test ./... 仅既有环境性失败 TestDialTLSClassifiesDialFailure（本机出口网关拦截 192.0.2.1，干净 HEAD 同样失败）；前端 lint/tsc/144 测试全过；本地生产模式构建运行，首页/登录/账号列表/安全头/预压缩资源实测正常。
-未修（需产品决策或大改造）：SSRF 出站地址策略（自定义 IMAP/代理指向内网，自部署与多租户取向冲突）、代理全挂直连兜底、附件流式下载、计费并发原子性、SQLite 读写分离、复合外键与清理策略、tag 双工作流重复推镜像。
+同日用户决定全部修复，未修项清零（复合外键与清理策略仍为结构性课题，未在本轮）：SSRF 出站校验（拨号 Control 校验实际 IP，内网/元数据默认拦截，ALLOW_PRIVATE_OUTBOUND=true 放行内网代理）；配了代理绝不直连兜底；Graph 附件 $value 流式下载（IMAP 仍整信解析）；计费结账部分唯一索引保证同租户单 pending + 同键换价拒绝 + 过期清理；SQLite 多连接（8）+ WAL + BEGIN IMMEDIATE；docker-publish 去掉 tag 触发，tag 镜像由 build.yml 独家推送。

@@ -8,7 +8,9 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/net/proxy"
@@ -70,13 +72,14 @@ func ExpandMailPlaceholder(rawURL, email string) string {
 	return strings.ReplaceAll(rawURL, MailPlaceholder, b.String())
 }
 
-// ProxyCandidates 返回按顺序尝试的代理候选，去空去重，末尾补一个直连。
+// ProxyCandidates 返回按顺序尝试的代理候选，去空去重。
 //
-// 直连兜底是有意的：代理全挂时至少还有机会连上，总好过整批账号一起失败。
-// 若部署要求「必须走代理」，由上层在配置中禁用直连，而不是在这里省掉。
+// 配了代理就只走代理，全部失败就报错，绝不直连兜底：用户配代理的
+// 目的就是不让服务商看到服务器真实 IP，静默直连等于把这个保证作废。
+// 没配代理时返回单个直连候选。
 func ProxyCandidates(cfg ProxyConfig, email string) []string {
 	seen := map[string]bool{}
-	out := make([]string, 0, 4)
+	out := make([]string, 0, 3)
 	for _, raw := range []string{cfg.URL, cfg.Fallback1, cfg.Fallback2} {
 		expanded := ExpandMailPlaceholder(strings.TrimSpace(raw), email)
 		if expanded == "" || seen[expanded] {
@@ -85,7 +88,10 @@ func ProxyCandidates(cfg ProxyConfig, email string) []string {
 		seen[expanded] = true
 		out = append(out, expanded)
 	}
-	return append(out, DirectProxy)
+	if len(out) == 0 {
+		return []string{DirectProxy}
+	}
+	return out
 }
 
 // MaskProxy 把代理 URL 里的口令替换成 ****，用于日志与错误详情。
@@ -148,8 +154,37 @@ type Dialer interface {
 }
 
 // NewDialer 按代理 URL 构造 dialer。空串返回直连 dialer。
+// guardedDialer 是带出站地址校验的直连 dialer。
+// 自定义 IMAP 主机与代理地址由租户填写，不校验时可指向云元数据地址
+// （169.254.169.254）或内网服务，借服务器做内网探测（SSRF）。
+// Control 在 DNS 解析后、真正连接前拿到实际 IP，域名重绑定也挡得住。
+// 自部署且代理/IMAP 就在内网时，设 ALLOW_PRIVATE_OUTBOUND=true 放行。
+func guardedDialer(timeout time.Duration) *net.Dialer {
+	return &net.Dialer{
+		Timeout: timeout,
+		Control: func(_, address string, _ syscall.RawConn) error {
+			if os.Getenv("ALLOW_PRIVATE_OUTBOUND") == "true" {
+				return nil
+			}
+			host, _, err := net.SplitHostPort(address)
+			if err != nil {
+				return err
+			}
+			ip := net.ParseIP(host)
+			if ip == nil {
+				return fmt.Errorf("出站地址 %q 无法解析", address)
+			}
+			if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
+				ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
+				return fmt.Errorf("出站地址 %s 属于内网/保留网段，已拦截（如确需连接内网代理或 IMAP，设置 ALLOW_PRIVATE_OUTBOUND=true）", ip)
+			}
+			return nil
+		},
+	}
+}
+
 func NewDialer(proxyURL string, timeout time.Duration) (Dialer, error) {
-	direct := &net.Dialer{Timeout: timeout}
+	direct := guardedDialer(timeout)
 	if proxyURL == DirectProxy {
 		return direct, nil
 	}
@@ -190,6 +225,8 @@ func NewDialer(proxyURL string, timeout time.Duration) (Dialer, error) {
 // 每次调用都构造独立的 Transport，避免不同代理身份之间串连接池。
 func NewHTTPClient(proxyURL string, timeout time.Duration) (*http.Client, error) {
 	transport := &http.Transport{
+		// 直连与连 HTTP 代理都经带校验的 dialer，防 SSRF 指向内网。
+		DialContext:           guardedDialer(timeout).DialContext,
 		TLSHandshakeTimeout:   timeout,
 		ResponseHeaderTimeout: timeout,
 		// 协议层是短连接为主的批量调用，保持少量空闲连接即可。

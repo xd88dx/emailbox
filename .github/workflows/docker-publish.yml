@@ -2,13 +2,12 @@ name: Publish Docker image
 
 # Triggers (multi-arch: linux/amd64 + linux/arm64):
 #   push to main        -> ghcr.io/<owner>/<repo>:latest + :main + :sha-<short>
-#   push of tag v*      -> ghcr.io/<owner>/<repo>:<tag>
+#   (tag v* 的镜像由 build.yml 独家推送，避免两个工作流竞态覆盖同一 tag)
 #   workflow_dispatch   -> manual run, tags current ref
 
 on:
   push:
     branches: [main]
-    tags: ['v*']
   workflow_dispatch:
 
 concurrency:

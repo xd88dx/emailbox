@@ -559,7 +559,7 @@ func sqliteDSN(path string) string {
 	// 这个取舍对本项目成立。cache_size 负数是 KiB，这里给 16 MiB 页缓存，
 	// 账号列表的筛选 / 排序基本都能命中内存。temp_store(MEMORY)
 	// 让排序与临时表不落盘。
-	const pragmas = "_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)" +
+	const pragmas = "_txlock=immediate&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)" +
 		"&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)" +
 		"&_pragma=cache_size(-16384)&_pragma=temp_store(MEMORY)"
 	if strings.HasPrefix(path, "file:") {

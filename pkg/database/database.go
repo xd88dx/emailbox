@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	"emailbox/configs"
@@ -28,7 +29,17 @@ func Init() error {
 		return fmt.Errorf("打开数据库失败: %w", err)
 	}
 	if driver == "sqlite" {
-		db.SetMaxOpenConns(1)
+		// WAL 下读不阻塞写、写不阻塞读，多连接让列表/鉴权等读请求
+		// 不再排在批量任务的写回后面。写并发由 busy_timeout(5000)
+		// 串行等待，事务以 BEGIN IMMEDIATE 开启（DSN _txlock），
+		// 避免 deferred 事务读后升级写时的 SQLITE_BUSY_SNAPSHOT。
+		// 内存库每条连接是独立数据库，必须保持单连接。
+		if strings.Contains(dsn, ":memory:") || strings.Contains(dsn, "mode=memory") {
+			db.SetMaxOpenConns(1)
+		} else {
+			db.SetMaxOpenConns(8)
+			db.SetMaxIdleConns(8)
+		}
 	} else {
 		db.SetMaxOpenConns(25)
 		db.SetMaxIdleConns(5)

@@ -2,6 +2,7 @@ package mailer
 
 import (
 	"context"
+	"io"
 	"time"
 )
 
@@ -118,7 +119,12 @@ type Detail struct {
 // Attachment 是附件内容。
 type Attachment struct {
 	AttachmentMeta
+	// Content 与 Body 二选一：IMAP 整信解析后字节已在内存，走 Content；
+	// Graph 走 Body 流式，避免大附件全量驻内存。
 	Content []byte
+	// Body 非 nil 时调用方必须 Close（读完或放弃都要关），
+	// 否则上游连接无法归还连接池。
+	Body io.ReadCloser
 }
 
 // MessageRef 指向一封邮件，供标已读/删除这类批量操作使用。

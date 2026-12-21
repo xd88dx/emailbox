@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"path"
@@ -166,7 +167,7 @@ func (h *MessageHandler) Attachment(c *echo.Context) error {
 	if err != nil {
 		return mailError(c, err)
 	}
-	return streamAttachment(c, att.Name, att.ContentType, att.Content)
+	return streamAttachment(c, att)
 }
 
 // AttachmentsZip 把一封信的全部附件打包下载。
@@ -206,12 +207,15 @@ func (h *MessageHandler) AttachmentsZip(c *echo.Context) error {
 			// 其余附件照样打包——半个压缩包比一个 500 有用。
 			continue
 		}
-		totalBytes += int64(len(att.Content))
 		entry, err := writer.Create(uniqueName(used, safeZipEntryName(att.Name)))
 		if err != nil {
+			closeAttachment(att)
 			return nil
 		}
-		if _, err := entry.Write(att.Content); err != nil {
+		// 流式拷贝并按实际字节累计上限，Content/Body 两条路径同一口径。
+		n, copyErr := copyAttachment(entry, att)
+		totalBytes += n
+		if copyErr != nil {
 			return nil
 		}
 	}
@@ -297,15 +301,45 @@ func (h *MessageHandler) runBatch(
 //
 // 附件名完全由发件人控制，直接拼进响应头会造成头注入；
 // 服务层已经净化过文件名，这里再按 RFC 5987 编码一次。
-func streamAttachment(c *echo.Context, name, contentType string, content []byte) error {
+func streamAttachment(c *echo.Context, att *mailer.Attachment) error {
+	contentType := att.ContentType
 	if contentType == "" {
 		contentType = "application/octet-stream"
 	}
-	c.Response().Header().Set(echo.HeaderContentDisposition,
-		contentDisposition(safeDownloadName(name)))
+	h := c.Response().Header()
+	h.Set(echo.HeaderContentDisposition, contentDisposition(safeDownloadName(att.Name)))
 	// nosniff 防止浏览器把 text/plain 的附件当 HTML 渲染。
-	c.Response().Header().Set("X-Content-Type-Options", "nosniff")
-	return c.Blob(http.StatusOK, contentType, content)
+	h.Set("X-Content-Type-Options", "nosniff")
+	if att.Body == nil {
+		return c.Blob(http.StatusOK, contentType, att.Content)
+	}
+	defer func() { _ = att.Body.Close() }()
+	h.Set(echo.HeaderContentType, contentType)
+	if att.Size > 0 {
+		h.Set(echo.HeaderContentLength, strconv.FormatInt(att.Size, 10))
+	}
+	c.Response().WriteHeader(http.StatusOK)
+	// 边读上游边写响应，大附件不驻内存。拷贝中途失败时响应头已发出，
+	// 只能截断——客户端会看到长度不足，比整包 500 更接近真实情况。
+	_, _ = io.Copy(c.Response(), att.Body)
+	return nil
+}
+
+// copyAttachment 把附件内容拷贝到 w（ZIP 条目），返回实际字节数，
+// 并负责关闭 Body 流。
+func copyAttachment(w io.Writer, att *mailer.Attachment) (int64, error) {
+	if att.Body == nil {
+		n, err := w.Write(att.Content)
+		return int64(n), err
+	}
+	defer func() { _ = att.Body.Close() }()
+	return io.Copy(w, att.Body)
+}
+
+func closeAttachment(att *mailer.Attachment) {
+	if att != nil && att.Body != nil {
+		_ = att.Body.Close()
+	}
 }
 
 func contentDisposition(name string) string {

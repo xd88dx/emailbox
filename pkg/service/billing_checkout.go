@@ -49,6 +49,10 @@ func (s *BillingService) CreateCheckout(ctx context.Context, tenantID, userID, p
 	}
 	// 同一个键重复提交（网络重试）：会话还有效就复用，只换一枚新令牌。
 	if old, err := s.store.GetCheckoutByIdempotency(ctx, tenantID, idempotencyKey); err == nil {
+		if old.PlanPriceID != price.ID {
+			// 同键换价格：复用旧会话会按旧价付款却签新价令牌，必须拒绝。
+			return nil, ErrCheckoutExists
+		}
 		if old.Status == "pending" && old.CheckoutURL != "" && old.ExpiresAt != nil && time.Until(*old.ExpiresAt) > time.Minute {
 			return s.withBuyerToken(ctx, old, tenantID, price.ProviderProductID)
 		}
@@ -57,11 +61,19 @@ func (s *BillingService) CreateCheckout(ctx context.Context, tenantID, userID, p
 		return nil, err
 	}
 
+	// 插入前清掉过期 pending，否则部分唯一索引会让旧会话永久挡新结账。
+	if err := s.store.ExpireStaleCheckouts(ctx, tenantID, time.Now(), time.Now().Add(-checkoutTTL)); err != nil {
+		return nil, err
+	}
 	checkout := model.BillingCheckout{
 		ID: uuid.NewString(), TenantID: tenantID, PlanPriceID: price.ID,
 		MerchantExternalID: "EBX-" + uuid.NewString(), IdempotencyKey: idempotencyKey, Status: "pending",
 	}
 	if err := s.store.CreateCheckout(ctx, checkout); err != nil {
+		if errors.Is(err, repo.ErrConflict) {
+			// 并发双开撞上「一租户一 pending」唯一索引（或同键并发插入）。
+			return nil, ErrCheckoutExists
+		}
 		return nil, err
 	}
 	req := waffo.CheckoutRequest{
