@@ -27,6 +27,12 @@ const ENDPOINTS = [
   },
 ];
 
+// 代码区统一用 fill 而不是 tint：卡片底是 elevated（亮色 98%），
+// tint 是 97%，两者几乎同色，代码块等于没有底色、和正文糊在一起。
+// fill（亮色 92% / 暗色 27%）加一圈 line 边框，一眼能认出这是可复制的代码。
+const CODE_CLASS =
+  "min-w-0 flex-1 overflow-x-auto rounded-md border border-kumo-line bg-kumo-fill px-3 py-2 font-mono text-xs whitespace-nowrap text-kumo-strong";
+
 export default function ApiPage() {
   const tenantID = useTenantStore((s) => s.activeTenant?.id) ?? "";
   const [key, setKey] = useState<ApiKey | null>(null);
@@ -87,10 +93,7 @@ export default function ApiPage() {
           ) : key ? (
             <>
               <div className="mt-4 flex items-center gap-2">
-                <code
-                  data-testid="api-key-header"
-                  className="min-w-0 flex-1 overflow-x-auto rounded-md bg-kumo-tint px-3 py-2 font-mono text-xs whitespace-nowrap"
-                >
+                <code data-testid="api-key-header" className={CODE_CLASS}>
                   Authorization: Bearer {revealed ? key.token : mask(key.token)}
                 </code>
                 <Button
@@ -153,9 +156,7 @@ export default function ApiPage() {
           <dl className="mt-5 border-t border-kumo-hairline pt-4 text-sm">
             <dt className="text-kumo-subtle">工作空间 ID</dt>
             <dd className="mt-1 flex items-center gap-2">
-              <code className="min-w-0 flex-1 overflow-x-auto font-mono text-xs whitespace-nowrap">
-                {tenantID}
-              </code>
+              <code className={CODE_CLASS}>{tenantID}</code>
               <Button
                 size="sm"
                 variant="ghost"
@@ -171,7 +172,7 @@ export default function ApiPage() {
           <h2 className="text-lg font-medium">接口</h2>
           <p className="mt-1 text-xs text-kumo-subtle">
             路径前缀{" "}
-            <code className="break-all font-mono">
+            <code className="rounded bg-kumo-fill px-1.5 py-0.5 font-mono break-all text-kumo-strong">
               {base}/api/v1/tenants/{tenantID || "{tenantID}"}
             </code>
           </p>
@@ -207,9 +208,7 @@ export default function ApiPage() {
             遵循 Agent 接入规范（不含凭据）。将下方提示词提供给 Agent，即可配置只读调用上下文：
           </p>
           <div className="mt-3 flex items-center gap-2">
-            <code className="min-w-0 flex-1 overflow-x-auto rounded-md bg-kumo-tint px-3 py-2 font-mono text-xs whitespace-nowrap">
-              {agentPrompt(base, tenantID)}
-            </code>
+            <code className={CODE_CLASS}>{agentPrompt(base, tenantID)}</code>
             <Button
               size="sm"
               variant="ghost"

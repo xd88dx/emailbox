@@ -134,137 +134,152 @@ export default function AdminUsersPage() {
         <p className="mb-4 text-sm text-kumo-danger">{error || loadError}</p>
       )}
 
-      <LayerCard className="overflow-x-auto">
-        <div
-          className={`grid ${COLUMNS} gap-3 border-b border-kumo-line bg-kumo-fill px-4 py-3 text-xs font-medium text-kumo-strong`}
-        >
-          <span>用户</span>
-          <span>邮箱 / 上限</span>
-          <span>套餐</span>
-          <span>状态</span>
-          <span className="text-right">操作</span>
-        </div>
-        <div className="rule-list">
-          {loading && <p className="px-4 py-4 text-sm text-kumo-subtle">加载中…</p>}
-          {!loading && users.length === 0 && (
-            <p className="px-4 py-4 text-sm text-kumo-subtle">没有匹配的用户。</p>
-          )}
-          {users.map((user) => (
-            <div key={user.id} className={`grid ${COLUMNS} items-center gap-3 px-4 py-3 text-sm`}>
-              <div className="min-w-0">
-                <p className="truncate font-medium text-kumo-strong">
-                  {user.username}
-                  {user.platform_role === "admin" && (
-                    <span className="ml-2 rounded bg-kumo-tint px-1.5 py-0.5 text-xs text-kumo-subtle">
-                      管理员
-                    </span>
-                  )}
-                </p>
-                {/* 邮箱是可选的，没填就不留一行空白 */}
-                {user.email && <p className="truncate text-xs text-kumo-subtle">{user.email}</p>}
-              </div>
+      <LayerCard>
+        {/* 表格比容器宽时靠这一层横向滚动。内层 w-max min-w-full 让表头和
+            行的盒子撑到表格的真实宽度：不撑的话 grid 轨道溢出盒子，
+            bg-kumo-fill 只刷盒子那截，横向滚过去后半截表头就没有底色。 */}
+        <div className="overflow-x-auto">
+          <div className="w-max min-w-full">
+            <div
+              className={`grid ${COLUMNS} gap-3 border-b border-kumo-line bg-kumo-fill px-4 py-3 text-xs font-medium text-kumo-strong`}
+            >
+              <span>用户</span>
+              <span>邮箱 / 上限</span>
+              <span>套餐</span>
+              <span>状态</span>
+              <span className="text-right">操作</span>
+            </div>
+            <div className="rule-list">
+              {loading && <p className="px-4 py-4 text-sm text-kumo-subtle">加载中…</p>}
+              {!loading && users.length === 0 && (
+                <p className="px-4 py-4 text-sm text-kumo-subtle">没有匹配的用户。</p>
+              )}
+              {users.map((user) => (
+                <div
+                  key={user.id}
+                  className={`grid ${COLUMNS} items-center gap-3 px-4 py-3 text-sm`}
+                >
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-kumo-strong">
+                      {user.username}
+                      {user.platform_role === "admin" && (
+                        <span className="ml-2 rounded bg-kumo-tint px-1.5 py-0.5 text-xs text-kumo-subtle">
+                          管理员
+                        </span>
+                      )}
+                    </p>
+                    {/* 邮箱是可选的，没填就不留一行空白 */}
+                    {user.email && (
+                      <p className="truncate text-xs text-kumo-subtle">{user.email}</p>
+                    )}
+                  </div>
 
-              <span className={user.over_quota ? "text-kumo-danger" : ""}>
-                {user.account_count} / {user.max_accounts < 0 ? "不限" : user.max_accounts}
-                {/* 超额是调低配额之后的合法状态（不追溯删除已有数据），标出来但不当成错误 */}
-                {user.over_quota && <span className="ml-1 text-xs">超额</span>}
-              </span>
-              <span className="truncate text-xs text-kumo-subtle">{user.plan_code || "-"}</span>
-              <span className={user.status === "active" ? "" : "text-kumo-danger"}>
-                {user.status === "active" ? "正常" : "已停用"}
-              </span>
+                  <span className={user.over_quota ? "text-kumo-danger" : ""}>
+                    {user.account_count} / {user.max_accounts < 0 ? "不限" : user.max_accounts}
+                    {/* 超额是调低配额之后的合法状态（不追溯删除已有数据），标出来但不当成错误 */}
+                    {user.over_quota && <span className="ml-1 text-xs">超额</span>}
+                  </span>
+                  <span className="truncate text-xs text-kumo-subtle">{user.plan_code || "-"}</span>
+                  <span className={user.status === "active" ? "" : "text-kumo-danger"}>
+                    {user.status === "active" ? "正常" : "已停用"}
+                  </span>
 
-              <div className="flex justify-end gap-2">
-                {/* 没有租户空间的老账号（000002_saas 之前建的）没有邮箱可看，
+                  <div className="flex justify-end gap-2">
+                    {/* 没有租户空间的老账号（000002_saas 之前建的）没有邮箱可看，
                     也没有配额可调，这两个入口对它们直接不渲染。 */}
-                {user.tenant_id && (
-                  <>
-                    <Link
-                      to={`/admin/tenants/${user.tenant_id}/mail`}
-                      className="inline-flex items-center text-sm text-kumo-link hover:underline"
-                    >
-                      {/* 不叫「邮箱」：左侧导航栏里已经有一个「邮箱」，
+                    {user.tenant_id && (
+                      <>
+                        <Link
+                          to={`/admin/tenants/${user.tenant_id}/mail`}
+                          className="inline-flex items-center text-sm text-kumo-link hover:underline"
+                        >
+                          {/* 不叫「邮箱」：左侧导航栏里已经有一个「邮箱」，
                           同名两处指向完全不同的地方，很容易点错。 */}
-                      进入邮箱
-                    </Link>
+                          进入邮箱
+                        </Link>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() =>
+                            setPlanTarget({
+                              tenantID: user.tenant_id,
+                              title: user.username,
+                              subtitle: user.email || "未设置邮箱",
+                            })
+                          }
+                        >
+                          套餐
+                        </Button>
+                      </>
+                    )}
                     <Button
                       size="sm"
                       variant="secondary"
+                      disabled={pending || user.id === me?.id}
                       onClick={() =>
-                        setPlanTarget({
-                          tenantID: user.tenant_id,
-                          title: user.username,
-                          subtitle: user.email || "未设置邮箱",
+                        act(() =>
+                          adminApi.updateUser(user.id, {
+                            status: user.status === "active" ? "disabled" : "active",
+                          }),
+                        )
+                      }
+                    >
+                      {user.status === "active" ? "停用" : "启用"}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={pending}
+                      onClick={() =>
+                        act(() =>
+                          adminApi.updateUser(user.id, {
+                            platform_role: user.platform_role === "admin" ? "user" : "admin",
+                          }),
+                        )
+                      }
+                    >
+                      {user.platform_role === "admin" ? "撤销管理员" : "设为管理员"}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={pending}
+                      onClick={() =>
+                        void run(async () => {
+                          const resp = await adminApi.resetPassword(user.id);
+                          setTempPassword({
+                            username: user.username,
+                            password: resp.data.password,
+                          });
+                          reload();
                         })
                       }
                     >
-                      套餐
+                      重置密码
                     </Button>
-                  </>
-                )}
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={pending || user.id === me?.id}
-                  onClick={() =>
-                    act(() =>
-                      adminApi.updateUser(user.id, {
-                        status: user.status === "active" ? "disabled" : "active",
-                      }),
-                    )
-                  }
-                >
-                  {user.status === "active" ? "停用" : "启用"}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={pending}
-                  onClick={() =>
-                    act(() =>
-                      adminApi.updateUser(user.id, {
-                        platform_role: user.platform_role === "admin" ? "user" : "admin",
-                      }),
-                    )
-                  }
-                >
-                  {user.platform_role === "admin" ? "撤销管理员" : "设为管理员"}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={pending}
-                  onClick={() =>
-                    void run(async () => {
-                      const resp = await adminApi.resetPassword(user.id);
-                      setTempPassword({ username: user.username, password: resp.data.password });
-                      reload();
-                    })
-                  }
-                >
-                  重置密码
-                </Button>
-                <Button
-                  size="sm"
-                  variant="secondary-destructive"
-                  disabled={pending || user.id === me?.id}
-                  onClick={() => {
-                    // 删除会连带清掉这个人所有邮箱的凭据，且不可撤销，必须二次确认。
-                    if (
-                      !window.confirm(
-                        `删除 ${user.username}？其 ${user.account_count} 个邮箱账号会一并删除，凭据将被物理清除，无法恢复。`,
-                      )
-                    ) {
-                      return;
-                    }
-                    act(() => adminApi.deleteUser(user.id));
-                  }}
-                >
-                  删除
-                </Button>
-              </div>
+                    <Button
+                      size="sm"
+                      variant="secondary-destructive"
+                      disabled={pending || user.id === me?.id}
+                      onClick={() => {
+                        // 删除会连带清掉这个人所有邮箱的凭据，且不可撤销，必须二次确认。
+                        if (
+                          !window.confirm(
+                            `删除 ${user.username}？其 ${user.account_count} 个邮箱账号会一并删除，凭据将被物理清除，无法恢复。`,
+                          )
+                        ) {
+                          return;
+                        }
+                        act(() => adminApi.deleteUser(user.id));
+                      }}
+                    >
+                      删除
+                    </Button>
+                  </div>
+                </div>
+              ))}
             </div>
-          ))}
+          </div>
         </div>
         {total > perPage && (
           <div className="flex items-center gap-3 border-t border-kumo-line px-4 py-2">
