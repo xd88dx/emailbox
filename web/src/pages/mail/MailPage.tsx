@@ -35,6 +35,8 @@ import { useTenantStore } from "@/store/tenantStore";
 // 进工作台先看到的是账号列表，正文那套（含 DOMPurify）要等点开邮箱才用得上。
 // 账号行悬停 / 聚焦时预取（见 AccountList 的 onPrefetch），
 // 真正点击时 chunk 通常已经到了，不会多等一次网络。
+const EMPTY_CHECKING: ReadonlySet<string> = new Set();
+
 const loadMessageList = () =>
   import("@/components/mail/MessageList").then((m) => ({ default: m.MessageList }));
 const loadMessageDetail = () =>
@@ -130,6 +132,34 @@ export default function MailPage({ scope }: MailPageProps = {}) {
   const [accountsToken, setAccountsToken] = useState(0);
   const reload = useCallback(() => setReloadToken((v) => v + 1), []);
   const reloadAccounts = useCallback(() => setAccountsToken((v) => v + 1), []);
+  // 点「授权失效」标签触发的单账号检测：与令牌页账号检测同一任务。
+  const [checkingIDs, setCheckingIDs] = useState<ReadonlySet<string>>(new Set());
+  const checkAccount = useCallback(
+    (account: MailAccount) => {
+      const current = useJobStore.getState();
+      if (current.jobID && !(current.status && isTerminal(current.status))) return;
+      setCheckingIDs((prev) => new Set(prev).add(account.id));
+      void jobApi
+        .submitCheck(tenantID, { scope: "selected", account_ids: [account.id] })
+        .then((resp) => {
+          useJobStore.getState().watch(tenantID, resp.data.id, "account_check");
+          // 任务结束重取列表让新结论落到标签上。订阅回调里做，不用 effect。
+          const unsubscribe = useJobStore.subscribe((state) => {
+            if (state.jobID !== resp.data.id) return;
+            if (!state.status || !isTerminal(state.status)) return;
+            unsubscribe();
+            reloadAccounts();
+          });
+        })
+        .catch(() => setCheckingIDs(new Set()));
+    },
+    [tenantID, reloadAccounts],
+  );
+  // 「检测中」只在检测任务运行期间显示，任务结束自动恢复，不用 effect 里清状态。
+  const checkingLive =
+    jobType === "account_check" && !(jobStatus && isTerminal(jobStatus))
+      ? checkingIDs
+      : EMPTY_CHECKING;
   const activeAccountID = activeAccount?.id;
   // 邮件列表里标已读/删除后:先让该账号的实时未读快照失效,再重取账号列表。
   // 收信检查任务运行期间快照可能早于这次操作,不失效会把刚减少的未读数盖回去。
@@ -456,6 +486,8 @@ export default function MailPage({ scope }: MailPageProps = {}) {
         checkResults={jobType === "unread_check" ? checkResults : undefined}
         unreadFromCheck={checkLive}
         unreadScope={defaultFolder}
+        onCheckAccount={checkAccount}
+        checkingIDs={checkingLive}
       />
 
       {/* 邮箱面板从右侧滑出,不参与主布局。它挂在账号列表这一栏里,

@@ -86,7 +86,8 @@ export default function AdminUsersPage() {
     <PageShell title="用户" description={`共 ${total} 位注册用户。`}>
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <Input
-          className="w-48"
+          className="w-full sm:w-64"
+          aria-label="搜索用户名或邮箱"
           placeholder="搜索用户名或邮箱"
           value={query}
           onChange={(e) => {
@@ -97,7 +98,7 @@ export default function AdminUsersPage() {
         {/* 用 items 而不是 <Select.Option> 子元素：后者在 value="" 时选不中，
             下拉框会显示成一片空白，看起来像坏了。 */}
         <Select
-          className="w-48"
+          className="w-full sm:w-48"
           size="sm"
           aria-label="按状态筛选"
           items={[

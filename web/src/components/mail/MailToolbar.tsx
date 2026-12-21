@@ -155,21 +155,33 @@ export function MailToolbar({
     });
 
   return (
-    /* 移动端单行横向滚动:折成三行会吃掉近 1/4 屏高,账号列表只剩几行。
-       按钮不收缩,滑一下就能看到全部动作;桌面端保持原样。 */
-    <div className="flex shrink-0 flex-nowrap items-center gap-2 overflow-x-auto border-b border-kumo-line px-4 py-2 max-sm:[&>*]:shrink-0 md:h-(--ebx-toolbar-h) md:py-0">
-      <LinkButton href="/mail/import" variant="secondary" icon={Upload}>
+    /* 小屏两行四列等宽网格:导入/导出/刷新/设置一行,已读/启用/停用/删除一行,
+       左右边缘与下方筛选栏、账号列表落在同一条竖线上,不横滚、不截断。
+       桌面端保持单行 flex。 */
+    <div className="grid shrink-0 grid-cols-4 items-center gap-2 border-b border-kumo-line px-4 py-2 max-md:[&_a]:px-1 max-md:[&_a]:whitespace-nowrap max-md:[&_button]:px-1 max-md:[&_button]:whitespace-nowrap md:flex md:h-(--ebx-toolbar-h) md:flex-nowrap md:py-0">
+      <LinkButton
+        href="/mail/import"
+        variant="secondary"
+        icon={Upload}
+        className="max-md:w-full max-md:justify-center"
+      >
         导入
       </LinkButton>
-      <Button variant="secondary" icon={Download} onClick={onExport}>
+      <Button
+        variant="secondary"
+        icon={Download}
+        onClick={onExport}
+        className="max-md:w-full max-md:justify-center"
+      >
         导出
       </Button>
       {/* 进度直接画在按钮上:再放一个「停止」按钮会让工具栏宽度在任务开始/结束时跳一次。
           标签固定为「刷新」,进度只在底边显示,按钮宽度与「导入/导出」完全一致;
           运行中按钮本身就是停止入口。 */}
-      <div className="relative shrink-0">
+      <div className="relative shrink-0 max-md:w-full">
         <Button
           variant="secondary"
+          className="max-md:w-full max-md:justify-center"
           icon={runningUnread ? SpinningCircle : ArrowsClockwise}
           disabled={pending || active || autoRunning}
           title={autoRunning ? "自动刷新进行中" : undefined}
@@ -187,13 +199,14 @@ export function MailToolbar({
         )}
       </div>
 
-      <span className="mx-2 h-5 w-px shrink-0 bg-kumo-line" aria-hidden />
+      <span className="mx-2 hidden h-5 w-px shrink-0 bg-kumo-line md:block" aria-hidden />
 
       {/* 与「刷新」同一套逻辑:进度画在按钮内部,再点一次就是停止。
           标签固定为「已读」,只换图标,宽度不随进度变化,免得整排按钮跟着挪。 */}
-      <div className="relative shrink-0">
+      <div className="relative shrink-0 max-md:order-5 max-md:w-full">
         <Button
           variant="secondary"
+          className="max-md:w-full max-md:justify-center"
           icon={runningRead ? SpinningCircle : EnvelopeOpen}
           disabled={pending || autoRunning || (active && !runningRead) || (none && !runningRead)}
           title={autoRunning ? "自动刷新进行中" : undefined}
@@ -212,6 +225,7 @@ export function MailToolbar({
       </div>
       <Button
         variant="secondary"
+        className="max-md:order-6 max-md:w-full max-md:justify-center"
         icon={CheckCircle}
         disabled={none || pending}
         onClick={() => act(() => mailApi.batchStatus(tenantID, ids, "active"))}
@@ -220,6 +234,7 @@ export function MailToolbar({
       </Button>
       <Button
         variant="secondary"
+        className="max-md:order-7 max-md:w-full max-md:justify-center"
         icon={Prohibit}
         disabled={none || pending}
         onClick={() => act(() => mailApi.batchStatus(tenantID, ids, "disabled"))}
@@ -228,6 +243,7 @@ export function MailToolbar({
       </Button>
       <Button
         variant="secondary-destructive"
+        className="max-md:order-8 max-md:w-full max-md:justify-center"
         icon={Trash}
         disabled={none || pending}
         onClick={() => {
@@ -242,21 +258,26 @@ export function MailToolbar({
       </Button>
 
       {!none && (
-        <span className="ml-2 flex shrink-0 items-center gap-2 text-sm text-kumo-subtle">
+        <span className="ml-2 flex shrink-0 items-center gap-2 text-sm text-kumo-subtle max-md:order-9 max-md:col-span-4 max-md:ml-0">
           已选中 {ids.length} 个
           <button type="button" className="text-kumo-link hover:underline" onClick={clear}>
             取消
           </button>
         </span>
       )}
-      {error && <span className="ml-2 shrink-0 text-sm text-kumo-danger">{error}</span>}
+      {error && (
+        <span className="ml-2 shrink-0 text-sm text-kumo-danger max-md:order-10 max-md:col-span-4 max-md:ml-0">
+          {error}
+        </span>
+      )}
       {/* 设置项（信箱偏好 / 自动刷新）收进齿轮弹窗，工具栏只留操作按钮：
           这些设置是偶尔改一次的偏好，常驻在动作条上既挤位置又要解释。 */}
-      <div className="ml-auto flex shrink-0 items-center">
+      <div className="ml-auto flex shrink-0 items-center max-md:order-4 max-md:ml-0 max-md:w-full">
         <Button
           variant="secondary"
           shape="square"
           size="sm"
+          className="max-md:h-9 max-md:w-full max-md:justify-center"
           aria-label="信箱设置"
           title="信箱设置"
           onClick={() => setSettingsOpen(true)}

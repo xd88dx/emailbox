@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isTerminal, jobApi } from "@/api/jobs";
+import { useJobStore } from "@/store/jobStore";
 import { mailScopeKey, type TenantRef } from "@/api/mail";
 import { ApiError } from "@/lib/client";
 
@@ -61,6 +62,17 @@ export function useAutoRefresh(
 
     async function run() {
       if (disposed || inFlight) return;
+      // 手动刷新/批量已读正在跑时这一轮直接让路：硬提交只会拿到 409，
+      // 还在控制台留一条报错。竞态下仍可能撞上，那时 catch 里静默处理。
+      const current = useJobStore.getState();
+      if (
+        current.jobID &&
+        (current.jobType === "unread_check" || current.jobType === "mark_read") &&
+        !(current.status && isTerminal(current.status))
+      ) {
+        schedule(intervalMs);
+        return;
+      }
       inFlight = true;
       setRunning(true);
       try {

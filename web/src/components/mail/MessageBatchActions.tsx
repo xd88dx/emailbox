@@ -111,13 +111,7 @@ export function MessageBatchActions({
             icon={Trash}
             variant="danger"
             onClick={() => {
-              // 删除处置由偏好决定，确认文案必须把实际后果说清：
-              // 永久删除不可恢复，已读转移可从已删除找回。
-              const text =
-                deleteMode === "purge"
-                  ? `永久删除选中的 ${messages.length} 封邮件？直接清除，无法恢复。`
-                  : `删除选中的 ${messages.length} 封邮件？将标为已读并移入已删除，可从已删除找回。`;
-              if (!window.confirm(text)) return;
+              // 不弹确认框，点了就删（处置方式由信箱偏好决定）。
               act(
                 "删除",
                 () =>

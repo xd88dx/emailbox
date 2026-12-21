@@ -61,6 +61,9 @@ interface AccountListProps {
   unreadFromCheck?: boolean;
   // 角标口径与本机信箱偏好一致：all = 收件箱+垃圾箱，inbox = 只看收件箱。
   unreadScope: DefaultFolder;
+  // 点「授权失效」标签重新检测该账号（与令牌页账号检测同一任务）。
+  onCheckAccount?: (account: MailAccount) => void;
+  checkingIDs?: ReadonlySet<string>;
 }
 
 export function AccountList({
@@ -78,6 +81,8 @@ export function AccountList({
   checkResults,
   unreadFromCheck = false,
   unreadScope,
+  onCheckAccount,
+  checkingIDs,
 }: AccountListProps) {
   const selected = useSelectionStore((s) => s.selected);
   const selectPage = useSelectionStore((s) => s.selectPage);
@@ -98,7 +103,7 @@ export function AccountList({
     <div className="@container flex min-h-0 flex-1 flex-col overflow-x-auto overflow-y-hidden">
       <div className="flex min-h-0 min-w-[40rem] flex-1 flex-col md:min-w-0">
         <div
-          className={`${GRID} h-(--ebx-subhead-h) shrink-0 border-b border-kumo-line px-2 text-xs text-kumo-subtle`}
+          className={`${GRID} h-(--ebx-subhead-h) shrink-0 border-b border-kumo-line px-4 text-xs text-kumo-subtle`}
         >
           <Checkbox
             checked={allOnPageSelected}
@@ -138,6 +143,8 @@ export function AccountList({
                 check={checkResults?.[account.id]}
                 unreadFromCheck={unreadFromCheck}
                 unreadScope={unreadScope}
+                onCheckAccount={onCheckAccount}
+                checking={checkingIDs?.has(account.id) ?? false}
               />
             )}
           />
@@ -150,7 +157,7 @@ export function AccountList({
           Pagination.Info / PageSize 的文案是写死的英文（"Showing 1-50 of 50"、"Per page"），
           放进一个全中文的界面里很突兀，而 Kumo 没给它们留文案接口。 */}
         {total > 0 && (
-          <div className="flex shrink-0 items-center gap-3 border-t border-kumo-line px-3 py-2">
+          <div className="flex shrink-0 items-center gap-3 border-t border-kumo-line px-4 py-2">
             <Pagination page={page} setPage={onPageChange} perPage={perPage} totalCount={total}>
               {/* 信息文本按容器宽度分两档。这一栏被左右夹着，四栏都展开时只有 400 多像素，
                 完整的「第 1–50 条，共 200 条」会把整条分页挤到换行。
@@ -195,6 +202,8 @@ const AccountRow = memo(function AccountRow({
   check,
   unreadFromCheck,
   unreadScope,
+  onCheckAccount,
+  checking,
 }: {
   account: MailAccount;
   active: boolean;
@@ -204,6 +213,8 @@ const AccountRow = memo(function AccountRow({
   check?: RecentItem;
   unreadFromCheck: boolean;
   unreadScope: DefaultFolder;
+  onCheckAccount?: (account: MailAccount) => void;
+  checking: boolean;
 }) {
   // 只订阅这一行的选中状态，避免勾选任何一行都让整张列表重渲染。
   const checked = useSelectionStore((s) => s.selected.has(account.id));
@@ -249,7 +260,7 @@ const AccountRow = memo(function AccountRow({
 
   return (
     <div
-      className={`${GRID} border-b border-kumo-hairline px-2 text-sm ${
+      className={`${GRID} border-b border-kumo-hairline px-4 text-sm ${
         active ? "bg-ebx-row-active" : "hover:bg-ebx-row-active"
       }`}
       style={{ height: ROW_HEIGHT }}
@@ -311,7 +322,7 @@ const AccountRow = memo(function AccountRow({
       </div>
       <span className={`${SECONDARY_CELL} truncate text-kumo-subtle`}>{account.provider}</span>
       <span>
-        <StatusBadge account={account} />
+        <StatusBadge account={account} onCheck={onCheckAccount} checking={checking} />
       </span>
       <RefreshCell account={account} />
       <Button
@@ -326,14 +337,35 @@ const AccountRow = memo(function AccountRow({
   );
 });
 
-// 「正常」但检测判定失效的账号直接在状态列标出来：令牌列可能仍显示有效，
-// 那正是这类账号最容易被忽略的原因。原因挂在 title 上，不必点进详情。
-function StatusBadge({ account }: { account: MailAccount }) {
-  if (account.status === "active" && account.health_status === "invalid") {
+// 授权失效的账号在状态列直接标红：检测判定失效（health invalid）或最近
+// 刷新失败都算，令牌列可能仍显示有效，那正是这类账号最容易被忽略的原因。
+// 标签可点击重新检测（与令牌页「账号检测」同一任务、只查这一个账号），
+// 不必跳去令牌页；失败原因挂在 title 上。
+function StatusBadge({
+  account,
+  onCheck,
+  checking,
+}: {
+  account: MailAccount;
+  onCheck?: (account: MailAccount) => void;
+  checking: boolean;
+}) {
+  const authFailed =
+    account.status === "active" &&
+    (account.health_status === "invalid" || account.last_refresh_status === "failed");
+  if (authFailed) {
+    const reason = account.health_error || account.last_refresh_error;
     return (
-      <span title={account.health_error}>
-        <Badge variant={"red" as never}>失效</Badge>
-      </span>
+      <button
+        type="button"
+        disabled={checking || !onCheck}
+        onClick={() => onCheck?.(account)}
+        title={reason ? `${reason}（点击重新检测）` : "点击重新检测"}
+        aria-label={`重新检测 ${account.email}`}
+        className="cursor-pointer disabled:cursor-wait disabled:opacity-60"
+      >
+        <Badge variant={"red" as never}>{checking ? "检测中" : "授权失效"}</Badge>
+      </button>
     );
   }
   return (

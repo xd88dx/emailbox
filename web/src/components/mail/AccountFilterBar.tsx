@@ -86,12 +86,12 @@ export function AccountFilterBar({
   const currentStatusLabel =
     STATUS_ITEMS.find((item) => item.value === status)?.label ?? "全部状态";
   return (
-    <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-kumo-line px-4 py-3">
+    <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-kumo-line px-4 py-2">
       {/* 分组下拉只在窄屏出现:≥1280 时左侧有完整的分组列表,这里再放一个是重复的。
           768~1280 收起左栏是 06 文档定的响应式方案,但分组切换不能跟着一起消失。 */}
       {/* 两行都是「半行 + 半行」的网格:分组下拉与搜索框因此等宽,管理按钮保持
           自然宽度、与分组下拉隔一个 gap-3(和第二行两框的间距一致),右半格留白。 */}
-      <div className="grid w-full min-w-0 grid-cols-2 items-center gap-3 xl:hidden">
+      <div className="grid w-full min-w-0 grid-cols-2 items-center gap-2 xl:hidden">
         <Select
           className="w-full min-w-0"
           size="sm"
@@ -103,7 +103,7 @@ export function AccountFilterBar({
         <Button
           size="sm"
           variant="secondary"
-          className="justify-self-start"
+          className="w-full justify-center"
           icon={GearSix}
           aria-label="管理分组"
           title="管理分组"
@@ -120,7 +120,7 @@ export function AccountFilterBar({
           「启用/停用」之间:搜索框左对齐已读、右对齐启用;状态下拉左对齐停用、
           右对齐删除。间距必须和工具栏的 gap-2 一致,否则这条缝对不上。 */}
       {/* 窄屏:与上一行的分组下拉同为两列网格,w-full 让这一行自己占满第二行。 */}
-      <div className="grid w-full min-w-0 grid-cols-2 items-center gap-3 xl:w-(--ebx-action-row-w) xl:flex-none xl:gap-2">
+      <div className="grid w-full min-w-0 grid-cols-2 items-center gap-2 xl:w-(--ebx-action-row-w) xl:flex-none">
         {/* 清楚按钮只在有内容时出现——常驻的空按钮占着一个点击位却什么也不做。 */}
         <div className="relative min-w-0">
           <Input

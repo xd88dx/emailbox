@@ -91,14 +91,16 @@ export default function AdminPlansPage() {
 
       <LayerCard render={<form onSubmit={create} />} className="mb-6 flex flex-wrap gap-3 p-4">
         <Input
-          className="max-w-40"
+          className="w-full sm:max-w-40"
+          aria-label="套餐 code"
           placeholder="code（如 pro）"
           value={draft.code}
           onChange={(e) => setDraft((d) => ({ ...d, code: e.target.value }))}
           required
         />
         <Input
-          className="max-w-48"
+          className="w-full sm:max-w-48"
+          aria-label="套餐名称"
           placeholder="名称（如 专业版）"
           value={draft.name}
           onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
@@ -162,6 +164,7 @@ export default function AdminPlansPage() {
                   {field.label}
                   <Input
                     type="number"
+                    aria-label={field.label}
                     defaultValue={plan[field.key]}
                     onBlur={(e) => {
                       const next = Number(e.target.value);

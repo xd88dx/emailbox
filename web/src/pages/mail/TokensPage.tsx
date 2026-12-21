@@ -137,6 +137,7 @@ export default function TokensPage({ scope }: TokensPageProps = {}) {
       <LayerCard className="mb-6 flex flex-wrap items-center gap-3 p-4">
         <Button
           variant="secondary"
+          className="max-sm:flex-1 max-sm:justify-center"
           icon={ArrowsClockwise}
           disabled={pending || running}
           onClick={() => submit("all")}
@@ -145,6 +146,7 @@ export default function TokensPage({ scope }: TokensPageProps = {}) {
         </Button>
         <Button
           variant="secondary"
+          className="max-sm:flex-1 max-sm:justify-center"
           disabled={pending || running || !stats?.failed}
           onClick={() => submit("failed")}
         >
@@ -156,10 +158,10 @@ export default function TokensPage({ scope }: TokensPageProps = {}) {
             选择器和按钮绑在一起，选完仍需明确点一下才提交：下拉一变就发任务，
             误触的代价是几千次上游调用。 */}
         {groups.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <span className="mx-1 hidden h-5 w-px shrink-0 bg-kumo-line sm:block" aria-hidden />
             <Select
-              className="w-44 max-w-full"
+              className="min-w-0 flex-1 sm:w-44 sm:flex-none"
               aria-label="要刷新的分组"
               placeholder="选择分组…"
               multiple
@@ -169,6 +171,7 @@ export default function TokensPage({ scope }: TokensPageProps = {}) {
             />
             <Button
               variant="secondary"
+              className="max-sm:flex-1 max-sm:justify-center"
               icon={ArrowsClockwise}
               disabled={pending || running || groupIDs.length === 0}
               onClick={() => submit("group")}

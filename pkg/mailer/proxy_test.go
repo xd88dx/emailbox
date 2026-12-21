@@ -274,14 +274,45 @@ func TestNewHTTPClientIsolatesTransport(t *testing.T) {
 
 // 拨号失败要归到 network 而不是漏成裸错误，否则统计里这一类会消失。
 func TestDialTLSClassifiesDialFailure(t *testing.T) {
-	dialer, err := NewDialer(DirectProxy, 10*time.Millisecond)
+	// 用必然失败的 dialer 模拟连不上。不能拨保留地址段赌它连不上：
+	// 有些网络（出口网关拦截）会先接受 TCP 再回非 TLS 字节，
+	// 那时分类成 tls_handshake 才是对的，用例会随环境飘。
+	_, err := DialTLS(context.Background(),
+		failingDialer{err: errors.New("connection refused")}, "imap.example.com", 993)
+	if KindOf(err) != ErrKindNetwork {
+		t.Fatalf("错误分类 = %q，期望 network（原始错误：%v）", KindOf(err), err)
+	}
+}
+
+// 对端回的不是 TLS 字节时分类为 tls_handshake（并会带旧式套件重试一次，
+// 所以本地服务要接受两次连接）。
+func TestDialTLSClassifiesHandshakeFailure(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 保留地址段，连接必定失败且不会真的打到外网。
-	_, err = DialTLS(context.Background(), dialer, "192.0.2.1", 993)
-	if KindOf(err) != ErrKindNetwork {
-		t.Fatalf("错误分类 = %q，期望 network（原始错误：%v）", KindOf(err), err)
+	defer func() { _ = ln.Close() }()
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = conn.Write([]byte("not a tls server\r\n"))
+			_ = conn.Close()
+		}
+	}()
+	host, portText, err := net.SplitHostPort(ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var port int
+	if _, err := fmt.Sscanf(portText, "%d", &port); err != nil {
+		t.Fatal(err)
+	}
+	_, err = DialTLS(context.Background(), &net.Dialer{Timeout: time.Second}, host, port)
+	if KindOf(err) != ErrKindTLSHandshake {
+		t.Fatalf("错误分类 = %q，期望 tls_handshake（原始错误：%v）", KindOf(err), err)
 	}
 }
 
