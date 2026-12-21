@@ -315,6 +315,18 @@ export default function MailPage({ scope }: MailPageProps = {}) {
     setReadSignal(null); // 不能让上一个账号的置已读信号落到新账号上
   }, []);
 
+  // 悬停账号行：预取面板 chunk 的同时提前拉该账号默认文件夹的首页，
+  // 点开时列表直接渲染，不等上游往返。
+  const prefetchAccount = useCallback(
+    (account: MailAccount) => {
+      preloadMessagePanes();
+      void import("@/components/mail/MessageList")
+        .then((m) => m.prefetchMessageList(tenantID, account.id, defaultFolder))
+        .catch(() => {});
+    },
+    [tenantID, defaultFolder],
+  );
+
   // 详情数据真正到手、且服务端说仍未读时才会被调用。
   const onDetailLoaded = useCallback(
     (message: Message) => {
@@ -414,7 +426,7 @@ export default function MailPage({ scope }: MailPageProps = {}) {
         loading={loading}
         activeID={activeAccount?.id ?? null}
         onSelect={selectAccount}
-        onPrefetch={preloadMessagePanes}
+        onPrefetch={prefetchAccount}
         onEdit={setEditAccount}
         page={page}
         perPage={perPage}

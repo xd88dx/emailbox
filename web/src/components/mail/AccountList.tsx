@@ -4,7 +4,7 @@ import { Checkbox } from "@cloudflare/kumo/components/checkbox";
 import { Pagination } from "@cloudflare/kumo/components/pagination";
 import { Select } from "@cloudflare/kumo/components/select";
 import { PencilSimple, Tray } from "@phosphor-icons/react";
-import { memo } from "react";
+import { memo, useEffect, useRef } from "react";
 import type { AccountStatus, MailAccount } from "@/api/mail";
 import type { RecentItem } from "@/store/jobStore";
 import { useSelectionStore } from "@/store/selectionStore";
@@ -44,8 +44,9 @@ interface AccountListProps {
   // 否则用户滚动几屏之后就不知道右边的邮件属于哪个邮箱了。
   activeID: string | null;
   onSelect: (account: MailAccount) => void;
-  // 悬停 / 聚焦账号行时预取邮件面板 chunk，点击时不用再等网络。
-  onPrefetch?: () => void;
+  // 悬停 / 聚焦账号行时预取邮件面板 chunk 与该账号的邮件列表，
+  // 点击时不用再等网络。
+  onPrefetch?: (account: MailAccount) => void;
   onEdit: (account: MailAccount) => void;
   page: number;
   perPage: number;
@@ -192,14 +193,29 @@ const AccountRow = memo(function AccountRow({
   account: MailAccount;
   active: boolean;
   onSelect: (account: MailAccount) => void;
-  // 悬停 / 聚焦账号行时预取邮件面板 chunk，点击时不用再等网络。
-  onPrefetch?: () => void;
+  onPrefetch?: (account: MailAccount) => void;
   onEdit: (account: MailAccount) => void;
   check?: RecentItem;
   unreadFromCheck: boolean;
 }) {
   // 只订阅这一行的选中状态，避免勾选任何一行都让整张列表重渲染。
   const checked = useSelectionStore((s) => s.selected.has(account.id));
+  // 悬停停留一小会儿才预取：鼠标扫过一整列账号时不该每个都打一次上游。
+  const hoverTimer = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (hoverTimer.current) window.clearTimeout(hoverTimer.current);
+    },
+    [],
+  );
+  const hoverPrefetch = () => {
+    if (hoverTimer.current) window.clearTimeout(hoverTimer.current);
+    hoverTimer.current = window.setTimeout(() => onPrefetch?.(account), 150);
+  };
+  const cancelHoverPrefetch = () => {
+    if (hoverTimer.current) window.clearTimeout(hoverTimer.current);
+    hoverTimer.current = null;
+  };
   const toggle = useSelectionStore((s) => s.toggle);
   // 任务运行中采信实时快照（列表还没重取，库里的值反而是旧的）；
   // 任务结束后库里的值才是最新的，继续用快照会把刚减少的未读数盖回去。
@@ -242,8 +258,9 @@ const AccountRow = memo(function AccountRow({
           className="truncate font-medium text-kumo-strong hover:text-kumo-link hover:underline"
           aria-expanded={active}
           title={active ? "再点一次关闭收件箱" : `查看 ${account.email} 的邮件`}
-          onMouseEnter={onPrefetch}
-          onFocus={onPrefetch}
+          onMouseEnter={hoverPrefetch}
+          onMouseLeave={cancelHoverPrefetch}
+          onFocus={() => onPrefetch?.(account)}
           onClick={() => onSelect(account)}
         >
           {account.email}

@@ -55,6 +55,10 @@ type MessageService struct {
 	// graphCache 跨请求复用 Graph access token 与连接池，与 IMAP 会话池同理：
 	// 只由本服务持有注入，协议层不设全局状态。
 	graphCache *graph.SessionCache
+	// refreshing 记录正在后台刷新的缓存键，同一键只跑一份，
+	// 避免连点几个账号时同一列表被并发刷多次。
+	refreshMu  sync.Mutex
+	refreshing map[string]bool
 }
 
 func NewMessageService(
@@ -62,7 +66,7 @@ func NewMessageService(
 ) *MessageService {
 	s := &MessageService{store: store, cipher: cipher, quota: q, chainOptions: opt,
 		cache: make(map[string]messageCacheEntry), pool: imapx.NewSessionPool(imapx.PoolConfig{}),
-		graphCache: graph.NewSessionCache()}
+		graphCache: graph.NewSessionCache(), refreshing: make(map[string]bool)}
 	s.chainFor = defaultChainFactory(s, opt)
 	return s
 }
@@ -141,14 +145,29 @@ func (s *MessageService) List(
 				cached = true
 				return hit, nil
 			}
+			// 陈旧可用期内先返回旧列表、后台刷新（SWR）：切回看过的邮箱秒开，
+			// 新邮件在后台刷新写回后、下一次打开时出现。
+			if hit, ok := s.cacheGetStale(cacheKey); ok {
+				cached = true
+				s.refreshInBackground(ctx, tenantID, accountID, account, cred, opt, cacheKey)
+				return hit, nil
+			}
 		}
 	}
 	// folder=all 归并的是收件箱与垃圾箱，缓存按这两个文件夹各存一份（见 listAll）。
 	// 两片都在时直接归并返回：切到「收件箱」也就不必为同一批邮件再打一次上游。
 	// top 必须与 listAll 内部单文件夹取数的 top 一致，否则键对不上、永远不命中。
 	if opt.Folder == mailer.FolderAll && cacheable && !force {
-		inbox, junk, hit := s.cacheGetAllFolders(tenantID, accountID, opt.Skip+opt.Top)
+		inbox, junk, hit := s.cacheGetAllFolders(tenantID, accountID, opt.Skip+opt.Top, false)
+		stale := false
+		if !hit {
+			inbox, junk, hit = s.cacheGetAllFolders(tenantID, accountID, opt.Skip+opt.Top, true)
+			stale = hit
+		}
 		if hit {
+			if stale {
+				s.refreshInBackground(ctx, tenantID, accountID, account, cred, opt, cacheKey)
+			}
 			cached = true
 			merged := mergeFolders(inbox, junk)
 			if opt.Skip < len(merged) {
@@ -163,6 +182,16 @@ func (s *MessageService) List(
 		}
 	}
 
+	return s.fetchList(ctx, tenantID, accountID, account, cred, opt, wantUnread, cacheable, cacheKey)
+}
+
+// fetchList 真正打上游拉一页并写回缓存。List 的同步路径与 SWR 的
+// 后台刷新共用它，避免两条路径的配额/写回逻辑分叉。
+func (s *MessageService) fetchList(
+	ctx context.Context, tenantID, accountID string,
+	account *model.MailAccount, cred mailer.Credential,
+	opt mailer.ListOptions, wantUnread, cacheable bool, cacheKey string,
+) (*MessageListResult, error) {
 	// 配额在走远端之前扣：扣完才发请求，超额时一个远端调用都不产生。
 	// 已由缓存满足的请求在上面就返回了，不会扣额度。
 	if err := s.quota.CheckAndConsume(ctx, tenantID, model.MetricMailFetch, 1); err != nil {
@@ -201,6 +230,39 @@ func (s *MessageService) List(
 		s.cachePut(cacheKey, result)
 	}
 	return result, nil
+}
+
+// refreshInBackground 在后台刷新一份陈旧列表并写回缓存。
+// 同一缓存键同时只跑一份；失败只记日志——用户已经拿到旧列表，
+// 下一次打开还会再试，不该把后台失败变成前台错误。
+func (s *MessageService) refreshInBackground(
+	ctx context.Context, tenantID, accountID string,
+	account *model.MailAccount, cred mailer.Credential,
+	opt mailer.ListOptions, cacheKey string,
+) {
+	s.refreshMu.Lock()
+	if s.refreshing[cacheKey] {
+		s.refreshMu.Unlock()
+		return
+	}
+	s.refreshing[cacheKey] = true
+	s.refreshMu.Unlock()
+
+	go func() {
+		defer func() {
+			s.refreshMu.Lock()
+			delete(s.refreshing, cacheKey)
+			s.refreshMu.Unlock()
+		}()
+		// 脱离请求 context：用户切走/关页不该取消已经开始的刷新，
+		// 但要有上限，不能让一个卡住的上游把 goroutine 永久挂着。
+		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 90*time.Second)
+		defer cancel()
+		if _, err := s.fetchList(bgCtx, tenantID, accountID, account, cred, opt, false, true, cacheKey); err != nil {
+			slog.Debug("后台刷新邮件列表失败",
+				"account_id", accountID, "folder", opt.Folder, "error", err)
+		}
+	}()
 }
 
 // listAll 聚合收件箱与垃圾箱，按时间倒序取前 top 条。

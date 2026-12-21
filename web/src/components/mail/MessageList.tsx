@@ -45,6 +45,33 @@ function readListCache(key: string): CachedList | null {
   return hit;
 }
 
+// 悬停预取的在途集合与新鲜阈值：刚拉过的列表不重复打上游，
+// 同一账号悬停多次只发一笔。
+const prefetching = new Set<string>();
+const PREFETCH_FRESH_MS = 60 * 1000;
+
+// prefetchMessageList 在用户悬停/聚焦账号行时提前拉首页并写入列表缓存，
+// 真正点开时直接渲染。失败静默：预取只是优化，点开时照常请求并报错。
+export function prefetchMessageList(tenantID: TenantRef, accountID: string, folder: MailFolder) {
+  const listKey = `${mailScopeKey(tenantID)}|${accountID}|${folder}`;
+  const hit = readListCache(listKey);
+  if (hit && Date.now() - hit.at < PREFETCH_FRESH_MS) return;
+  if (prefetching.has(listKey)) return;
+  prefetching.add(listKey);
+  void mailApi
+    .messages(tenantID, accountID, { folder, top: PAGE_SIZE })
+    .then((resp) => {
+      writeListCache(listKey, {
+        items: resp.data.items,
+        channel: resp.data.channel,
+        reachedEnd: resp.data.items.length < PAGE_SIZE,
+        at: Date.now(),
+      });
+    })
+    .catch(() => {})
+    .finally(() => prefetching.delete(listKey));
+}
+
 function writeListCache(key: string, value: CachedList) {
   if (!listCache.has(key) && listCache.size >= LIST_CACHE_MAX) {
     // 只缓存首页,丢最早写入的一条即可;不值得为「丢哪个」引入 LRU。

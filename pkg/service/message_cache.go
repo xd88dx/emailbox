@@ -7,19 +7,24 @@ import (
 	"emailbox/pkg/mailer"
 )
 
-// messageCacheTTL 是收件箱首页的缓存时长。
-//
-// 打开/切换邮箱是自动行为,同一分钟内重复进入只该看到同一份结果;
-// 每开一次都打一次上游既慢又白扣取件额度。右上角的手动刷新可以绕过它。
-const messageCacheTTL = time.Minute
+// messageCacheTTL 是收件箱首页的新鲜期:期内直接返回,不打上游。
+// messageCacheStaleTTL 是陈旧可用期:过了新鲜期但还在陈旧期内时,
+// 先把旧列表返回给用户,同时后台刷新一份新的写回缓存
+// (stale-while-revalidate)——切回看过的邮箱感知上是秒开,
+// 新邮件最迟在下一次打开时出现。手动刷新绕过两层,直接打上游。
+const (
+	messageCacheTTL      = time.Minute
+	messageCacheStaleTTL = 10 * time.Minute
+)
 
 // messageCacheMaxEntries 限制缓存规模。只缓存首页,单个条目就是 25 封邮件的
 // 元数据;这个上限对内存足够宽裕,又能防住「几千个账号全被打开过」的场景。
 const messageCacheMaxEntries = 512
 
 type messageCacheEntry struct {
-	result  MessageListResult
-	expires time.Time
+	result     MessageListResult
+	freshUntil time.Time
+	staleUntil time.Time
 }
 
 func messageCacheKey(tenantID, accountID string, opt messageListCacheOptions) string {
@@ -33,14 +38,29 @@ type messageListCacheOptions struct {
 	top    int
 }
 
+// cacheGet 只返回新鲜期内的条目。
 func (s *MessageService) cacheGet(key string) (*MessageListResult, bool) {
+	return s.cacheGetWithin(key, false)
+}
+
+// cacheGetStale 返回陈旧可用期内的条目（可能已过新鲜期）。
+func (s *MessageService) cacheGetStale(key string) (*MessageListResult, bool) {
+	return s.cacheGetWithin(key, true)
+}
+
+func (s *MessageService) cacheGetWithin(key string, allowStale bool) (*MessageListResult, bool) {
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
 	entry, ok := s.cache[key]
-	if !ok || time.Now().After(entry.expires) {
-		if ok {
-			delete(s.cache, key)
-		}
+	if !ok {
+		return nil, false
+	}
+	now := time.Now()
+	if now.After(entry.staleUntil) {
+		delete(s.cache, key)
+		return nil, false
+	}
+	if !allowStale && now.After(entry.freshUntil) {
 		return nil, false
 	}
 	result := entry.result
@@ -53,7 +73,7 @@ func (s *MessageService) cachePut(key string, result *MessageListResult) {
 	if len(s.cache) >= messageCacheMaxEntries {
 		now := time.Now()
 		for k, entry := range s.cache {
-			if now.After(entry.expires) {
+			if now.After(entry.staleUntil) {
 				delete(s.cache, k)
 			}
 		}
@@ -66,7 +86,12 @@ func (s *MessageService) cachePut(key string, result *MessageListResult) {
 			delete(s.cache, k)
 		}
 	}
-	s.cache[key] = messageCacheEntry{result: *result, expires: time.Now().Add(messageCacheTTL)}
+	now := time.Now()
+	s.cache[key] = messageCacheEntry{
+		result:     *result,
+		freshUntil: now.Add(messageCacheTTL),
+		staleUntil: now.Add(messageCacheStaleTTL),
+	}
 }
 
 // invalidateMessageCache 丢掉某个账号的全部列表缓存。
@@ -97,13 +122,17 @@ func (s *MessageService) folderCacheKey(
 // 两片都在才算命中：只拿到一片时照样要打上游，而打上游后另一片也会被写回，
 // 所以「部分命中」没有可利用的价值。
 func (s *MessageService) cacheGetAllFolders(
-	tenantID, accountID string, top int,
+	tenantID, accountID string, top int, allowStale bool,
 ) ([]mailer.Message, []mailer.Message, bool) {
-	inbox, ok := s.cacheGet(s.folderCacheKey(tenantID, accountID, mailer.FolderInbox, top))
+	get := s.cacheGet
+	if allowStale {
+		get = s.cacheGetStale
+	}
+	inbox, ok := get(s.folderCacheKey(tenantID, accountID, mailer.FolderInbox, top))
 	if !ok {
 		return nil, nil, false
 	}
-	junk, ok := s.cacheGet(s.folderCacheKey(tenantID, accountID, mailer.FolderJunk, top))
+	junk, ok := get(s.folderCacheKey(tenantID, accountID, mailer.FolderJunk, top))
 	if !ok {
 		return nil, nil, false
 	}
