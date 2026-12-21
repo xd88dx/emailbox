@@ -8,6 +8,7 @@ import { memo, useEffect, useRef } from "react";
 import type { AccountStatus, MailAccount } from "@/api/mail";
 import type { RecentItem } from "@/store/jobStore";
 import { displayUnreadCount, type DefaultFolder } from "@/lib/mailPrefs";
+import { providerLabel } from "@/lib/providers";
 import { useSelectionStore } from "@/store/selectionStore";
 import { EmptyState } from "./EmptyState";
 import { StatusDot } from "./StatusDot";
@@ -320,7 +321,9 @@ const AccountRow = memo(function AccountRow({
           </span>
         ) : null}
       </div>
-      <span className={`${SECONDARY_CELL} truncate text-kumo-subtle`}>{account.provider}</span>
+      <span className={`${SECONDARY_CELL} truncate text-kumo-subtle`}>
+        {providerLabel(account.provider)}
+      </span>
       <span>
         <StatusBadge account={account} onCheck={onCheckAccount} checking={checking} />
       </span>

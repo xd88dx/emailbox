@@ -4,6 +4,7 @@ import { Input } from "@cloudflare/kumo/components/input";
 import { X } from "@phosphor-icons/react";
 import { useState } from "react";
 import { mailApi, type MailAccount, type MailGroupNode, type TenantRef } from "@/api/mail";
+import { PROVIDER_OPTIONS, providerLabel } from "@/lib/providers";
 import { useAsyncAction } from "@/lib/useAsyncAction";
 
 interface AccountDrawerProps {
@@ -29,6 +30,9 @@ const REFRESH_TEXT: Record<string, string> = {
 export function AccountDrawer({ tenantID, account, groups, onClose, onSaved }: AccountDrawerProps) {
   const [remark, setRemark] = useState(account.remark);
   const [groupID, setGroupID] = useState(account.group_id);
+  const [provider, setProvider] = useState(account.provider);
+  const [imapHost, setImapHost] = useState(account.imap_host);
+  const [imapPort, setImapPort] = useState(String(account.imap_port || 993));
   const [aliases, setAliases] = useState(account.aliases.join("\n"));
   // 凭据留空表示保持原值——后端把 nil 当「不修改」，
   // 因此这里绝不能把空串当成用户想清空。
@@ -42,6 +46,9 @@ export function AccountDrawer({ tenantID, account, groups, onClose, onSaved }: A
       const payload: Record<string, unknown> = {
         remark,
         group_id: groupID,
+        provider,
+        imap_host: imapHost.trim(),
+        imap_port: Number(imapPort) || 993,
         aliases: aliases
           .split("\n")
           .map((a) => a.trim())
@@ -64,7 +71,7 @@ export function AccountDrawer({ tenantID, account, groups, onClose, onSaved }: A
         <div className="min-w-0">
           <h2 className="truncate font-medium">{account.email}</h2>
           <p className="mt-0.5 text-xs text-kumo-subtle">
-            {account.provider} · {account.account_type}
+            {providerLabel(account.provider)} · {account.account_type}
           </p>
         </div>
         <Button size="sm" variant="ghost" icon={X} onClick={onClose} aria-label="关闭" />
@@ -107,6 +114,46 @@ export function AccountDrawer({ tenantID, account, groups, onClose, onSaved }: A
         </label>
 
         <Input label="备注" value={remark} onChange={(event) => setRemark(event.target.value)} />
+
+        <label className="block text-sm font-medium">
+          服务商
+          <select
+            className="mt-2 block min-h-9 w-full rounded-md border border-kumo-line bg-kumo-base px-2 text-sm font-normal"
+            value={provider}
+            onChange={(event) => {
+              const next = event.target.value;
+              setProvider(next);
+              // 选已知服务商自动带出它的 IMAP 主机/端口；选自定义保留现有主机手填。
+              const option = PROVIDER_OPTIONS.find((p) => p.code === next);
+              if (option && option.code !== "custom") {
+                setImapHost(option.imapHost);
+                setImapPort(String(option.imapPort));
+              }
+            }}
+          >
+            {PROVIDER_OPTIONS.map((option) => (
+              <option key={option.code} value={option.code}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <div className="grid grid-cols-[minmax(0,1fr)_5.5rem] gap-3">
+          <Input
+            label="IMAP 主机"
+            className="min-w-0"
+            value={imapHost}
+            onChange={(event) => setImapHost(event.target.value)}
+          />
+          <Input
+            label="端口"
+            className="min-w-0"
+            type="number"
+            value={imapPort}
+            onChange={(event) => setImapPort(event.target.value)}
+          />
+        </div>
 
         <label className="block text-sm font-medium">
           别名（每行一个）

@@ -59,6 +59,7 @@ P0–P4 的表到 `000005` 就齐了。转发、分享链接、本地邮件保�
 | `000028_audit_indexes` | 账号列表其余排序索引（`sort_order` / `last_refresh_at`）+ jobs 按租户时间、job_events/refresh_logs 按时间、job_items 按账号索引 | 2026-12-21 |
 | `000029_checkout_pending_unique` | `billing_checkout_sessions` 部分唯一索引 `idx_billing_checkout_one_pending`：同租户同时最多一个 `pending` 结账；建索引前把存量重复 pending 的旧会话置 `expired` | 2026-12-21 |
 | `000030_junk_unread_count` | `mail_accounts` 加 `junk_unread_count`：未读拆收件箱/垃圾箱两份存，列表角标与未读置顶按前端本机信箱偏好取口径（`unread_scope` 传参，偏好不存后端） | 2026-12-21 |
+| `000031_fix_custom_provider` | 数据修正：`provider='custom'` 但域名是已知服务商的存量账号按域名改回正确 code（只动 provider，回滚不做事） | 2026-12-21 |
 
 每个迁移 sqlite / postgres 各一份 `.up.sql` / `.down.sql`。
 `000002_saas` 的表定义见 [08 文档 §2、§4](08-saas-admin.md)，不在本文重复。

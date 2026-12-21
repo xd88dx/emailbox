@@ -367,6 +367,7 @@ func (s *AccountService) Update(ctx context.Context, tenantID, accountID string,
 // 前端只在用户实际输入时才提交凭据字段。
 func loginInputsChanged(before, after *model.MailAccount, req model.UpdateMailAccountRequest) bool {
 	return req.Password != nil || req.RefreshToken != nil || req.IMAPPassword != nil ||
+		before.Provider != after.Provider ||
 		before.ClientID != after.ClientID || before.IMAPHost != after.IMAPHost ||
 		before.IMAPPort != after.IMAPPort || before.Status != after.Status
 }
@@ -381,7 +382,15 @@ func (s *AccountService) applyScalarUpdates(ctx context.Context, tenantID string
 		account.GroupID = group.ID
 	}
 	if req.Provider != nil {
-		account.Provider = mailer.ProviderByCode(*req.Provider).Code
+		provider := mailer.ProviderByCode(*req.Provider)
+		account.Provider = provider.Code
+		account.AccountType = string(provider.Type)
+		// 切到已知服务商且没同时给主机时，主机/端口跟服务商默认走；
+		// 前端下拉会把自动填好的主机一并提交，那时以提交值为准。
+		if provider.Code != mailer.ProviderCustom && req.IMAPHost == nil {
+			account.IMAPHost = provider.IMAPHost
+			account.IMAPPort = provider.IMAPPort
+		}
 	}
 	if req.Status != nil {
 		if !model.ValidAccountStatus(*req.Status) {

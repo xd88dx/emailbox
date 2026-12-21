@@ -159,6 +159,35 @@ func TestUpdateKeepsUnsuppliedSecrets(t *testing.T) {
 	}
 }
 
+// 编辑里改服务商：切到已知服务商时账号类型与 IMAP 主机/端口跟默认走，
+// 切回自定义保留现有主机（用户手填的不能被冲掉）。
+func TestUpdateProviderSyncsTypeAndHost(t *testing.T) {
+	svc, _, tenantID := accountFixture(t)
+	ctx := context.Background()
+	created, err := svc.Create(ctx, tenantID, model.CreateMailAccountRequest{
+		Email: "user@sina.com", Provider: "custom", IMAPHost: "imap.sina.com",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sina := "sina"
+	updated, err := svc.Update(ctx, tenantID, created.ID, model.UpdateMailAccountRequest{Provider: &sina})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Provider != "sina" || updated.AccountType != "imap" || updated.IMAPHost != "imap.sina.com" || updated.IMAPPort != 993 {
+		t.Errorf("改到新浪后 = %s/%s %s:%d", updated.Provider, updated.AccountType, updated.IMAPHost, updated.IMAPPort)
+	}
+	custom := "custom"
+	updated, err = svc.Update(ctx, tenantID, created.ID, model.UpdateMailAccountRequest{Provider: &custom})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Provider != "custom" || updated.IMAPHost != "imap.sina.com" {
+		t.Errorf("切回自定义应保留主机，实际 %s %s", updated.Provider, updated.IMAPHost)
+	}
+}
+
 // 软删除必须清空凭据密文：软删只对「误删可恢复」有意义，
 // 凭据不该跟着 deleted_at 长期留存。
 func TestDeleteClearsCredentials(t *testing.T) {
