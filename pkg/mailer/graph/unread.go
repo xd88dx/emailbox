@@ -63,7 +63,7 @@ func (c *Client) MarkAllRead(ctx context.Context, cred mailer.Credential) error 
 			if len(refs) == 0 {
 				continue
 			}
-			result, err := c.batchOpSession(ctx, s, refs, "PATCH", map[string]any{"isRead": true})
+			result, err := c.batchOpSession(ctx, s, refs, batchAction{method: "PATCH", body: map[string]any{"isRead": true}})
 			if err != nil {
 				return struct{}{}, err
 			}

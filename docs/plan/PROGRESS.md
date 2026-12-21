@@ -1524,3 +1524,9 @@ vitest（29 文件 141 条）通过，后端 `go test -race ./...` 除
 改版前后逐页截图对比（含暗色首页）；后端 `pkg/job`、`pkg/server`、
 `configs`、`db/migrations`、auth 相关 service 用例、账号筛选/未读排序
 parity 用例通过；本地整包启动验证迁移 27 已应用、登录与列表正常。
+
+## 2026-12-21 Graph 删除语义修正
+
+- 用户反馈：删除偏好选「已读转移」，Outlook 邮件删除后直接消失、没进已删除。根因是 Graph 通道 move 模式用了 `DELETE /me/messages/{id}`，而 Graph 的 DELETE 跳过 Deleted Items 直接进 Recoverable Items，在 Outlook 与应用的已删除里都看不见；原注释「Graph 的 DELETE 是移入已删除」是错误假设。
+- 修正：move 改为标已读后 `POST /me/messages/{id}/move`（`destinationId=deleteditems`）；本来就在已删除里的信再删走 `permanentDelete`（清空语义，与 IMAP 一致）；purge 改为一轮 `permanentDelete`，不再两轮 DELETE。`batchOp` 改为传 `batchAction{method, suffix, body}`。
+- 新增/更新 Graph 测试断言子请求 URL 与请求体（move 目标、permanentDelete、无 DELETE 子请求）；`go vet ./pkg/mailer/...` 与 `go test ./pkg/mailer/graph/` 通过。

@@ -28,6 +28,7 @@ type stub struct {
 
 	tokenScopes []string
 	apiCalls    []string
+	apiBodies   []string
 	server      *httptest.Server
 }
 
@@ -54,8 +55,10 @@ func newStub(t *testing.T) *stub {
 	})
 	mux.HandleFunc("/v1.0/", func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.RequestURI(), "/v1.0")
+		reqBody, _ := io.ReadAll(r.Body)
 		s.mu.Lock()
 		s.apiCalls = append(s.apiCalls, r.Method+" "+path)
+		s.apiBodies = append(s.apiBodies, string(reqBody))
 		handler := s.apiHandler
 		s.mu.Unlock()
 
@@ -90,6 +93,12 @@ func (s *stub) scopes() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]string(nil), s.tokenScopes...)
+}
+
+func (s *stub) bodies() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.apiBodies...)
 }
 
 func (s *stub) calls() []string {
@@ -653,13 +662,72 @@ func TestBatchFallsBackToOneByOne(t *testing.T) {
 	}
 }
 
-// purge 真删两轮：收件箱里的信第一轮 DELETE 进已删除、第二轮才清除，
-// 全程不该出现 PATCH（purge 不标已读）。
-func TestDeletePurgeRunsTwoPasses(t *testing.T) {
+// move 必须用 /move 把信挪进 deleteditems，不能用 Graph 的 DELETE——
+// DELETE 跳过 Deleted Items 直接进 Recoverable Items，已删除里看不见，
+// 用户会以为信被永久清除了（真实反馈过的 bug）。
+func TestDeleteMoveUsesMoveAction(t *testing.T) {
 	s := newStub(t)
 	s.apiHandler = func(method, path string) (int, http.Header, string) {
 		if path == "/$batch" {
-			return 200, jsonHeader(), `{"responses":[{"id":"0","status":200}]}`
+			return 200, jsonHeader(), `{"responses":[{"id":"0","status":201}]}`
+		}
+		return 405, jsonHeader(), `{"error":{"code":"MethodNotAllowed"}}`
+	}
+
+	items := []mailer.MessageRef{{ID: "a", Folder: mailer.FolderInbox}}
+	result, err := s.client(Config{}).Delete(
+		context.Background(), testCred(), items, mailer.DeleteModeMove)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Succeeded != 1 || result.Failed != 0 {
+		t.Fatalf("move 结果 = %+v", result)
+	}
+	joined := strings.Join(s.bodies(), "\n")
+	if !strings.Contains(joined, `"/me/messages/a/move"`) ||
+		!strings.Contains(joined, `"destinationId":"deleteditems"`) {
+		t.Errorf("move 请求体不对：%s", joined)
+	}
+	if strings.Contains(joined, `"DELETE"`) {
+		t.Errorf("move 不该出现 DELETE 子请求：%s", joined)
+	}
+}
+
+// move 模式下删已删除里的信是清空语义：走 permanentDelete，不再 move 回已删除。
+func TestDeleteMoveFromDeletedPurges(t *testing.T) {
+	s := newStub(t)
+	s.apiHandler = func(method, path string) (int, http.Header, string) {
+		if path == "/$batch" {
+			return 200, jsonHeader(), `{"responses":[{"id":"0","status":204}]}`
+		}
+		return 405, jsonHeader(), `{"error":{"code":"MethodNotAllowed"}}`
+	}
+
+	items := []mailer.MessageRef{{ID: "a", Folder: mailer.FolderDeleted}}
+	result, err := s.client(Config{}).Delete(
+		context.Background(), testCred(), items, mailer.DeleteModeMove)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Succeeded != 1 {
+		t.Fatalf("结果 = %+v", result)
+	}
+	joined := strings.Join(s.bodies(), "\n")
+	if !strings.Contains(joined, `"/me/messages/a/permanentDelete"`) {
+		t.Errorf("已删除里的信应当 permanentDelete：%s", joined)
+	}
+	// 全在已删除里时没有要标已读的信，只该有 1 个 $batch。
+	if len(s.calls()) != 1 {
+		t.Errorf("请求 = %v，期望只有 1 个 $batch", s.calls())
+	}
+}
+
+// purge 真删一轮 permanentDelete 完成，不经过已删除，也不标已读。
+func TestDeletePurgeUsesPermanentDelete(t *testing.T) {
+	s := newStub(t)
+	s.apiHandler = func(method, path string) (int, http.Header, string) {
+		if path == "/$batch" {
+			return 200, jsonHeader(), `{"responses":[{"id":"0","status":204}]}`
 		}
 		return 405, jsonHeader(), `{"error":{"code":"MethodNotAllowed"}}`
 	}
@@ -673,32 +741,13 @@ func TestDeletePurgeRunsTwoPasses(t *testing.T) {
 	if result.Succeeded != 1 || result.Failed != 0 {
 		t.Fatalf("purge 结果 = %+v", result)
 	}
-	if len(s.calls()) != 2 {
-		t.Errorf("请求 = %v，期望 2 轮 DELETE（进已删除 + 真删），不该有 PATCH", s.calls())
-	}
-}
-
-// purge 对本来就在已删除里的信一轮 DELETE 就完成，不再发第二轮。
-func TestDeletePurgeFromDeletedIsSinglePass(t *testing.T) {
-	s := newStub(t)
-	s.apiHandler = func(method, path string) (int, http.Header, string) {
-		if path == "/$batch" {
-			return 200, jsonHeader(), `{"responses":[{"id":"0","status":200}]}`
-		}
-		return 405, jsonHeader(), `{"error":{"code":"MethodNotAllowed"}}`
-	}
-
-	items := []mailer.MessageRef{{ID: "a", Folder: mailer.FolderDeleted}}
-	result, err := s.client(Config{}).Delete(
-		context.Background(), testCred(), items, mailer.DeleteModePurge)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.Succeeded != 1 {
-		t.Fatalf("purge 结果 = %+v", result)
-	}
 	if len(s.calls()) != 1 {
-		t.Errorf("请求 = %v，已删除里的信只该有 1 轮 DELETE", s.calls())
+		t.Errorf("请求 = %v，期望 1 轮 permanentDelete，不该有 PATCH", s.calls())
+	}
+	joined := strings.Join(s.bodies(), "\n")
+	if !strings.Contains(joined, `"/me/messages/a/permanentDelete"`) ||
+		strings.Contains(joined, `"DELETE"`) {
+		t.Errorf("purge 请求体不对：%s", joined)
 	}
 }
 

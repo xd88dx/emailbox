@@ -32,7 +32,7 @@ type DeleteMode string
 const (
 	// DeleteModeMove 先标为已读，再移入已删除邮件夹——点错还有地方找回。
 	DeleteModeMove DeleteMode = "move"
-	// DeleteModePurge 真删：IMAP 是 \Deleted+EXPUNGE，Graph 是从已删除里再删一次。
+	// DeleteModePurge 真删：IMAP 是 \Deleted+EXPUNGE，Graph 是 permanentDelete。
 	DeleteModePurge DeleteMode = "purge"
 )
 
