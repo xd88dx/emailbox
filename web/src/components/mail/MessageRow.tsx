@@ -40,32 +40,29 @@ export const MessageRow = memo(function MessageRow({
           open();
         }
       }}
-      className={`flex cursor-pointer items-center gap-2 border-b border-kumo-hairline px-3 py-2 text-sm ${
+      className={`relative flex cursor-pointer items-center gap-2 border-b border-kumo-hairline px-3 py-2 text-sm ${
         active ? "bg-ebx-row-active" : "hover:bg-ebx-row-active"
       }`}
       style={{ minHeight: MESSAGE_ROW_HEIGHT }}
     >
-      {/* 左列：广告徽章在上、勾选框在下。非广告邮件留同尺寸空位，
-          保证每行发件人左边缘对齐，不因徽章有无跳动。 */}
-      <div className="flex shrink-0 flex-col items-center gap-1.5">
-        {message.is_ad ? (
-          <span
-            className="flex size-5 items-center justify-center rounded-full border border-kumo-danger text-[9px] leading-none font-semibold text-kumo-danger"
-            title="广告/批量邮件"
-          >
-            ad
-          </span>
-        ) : (
-          <span className="size-5" aria-hidden="true" />
-        )}
-        {/* 勾选不该顺手打开邮件。 */}
-        <div onClick={(event) => event.stopPropagation()}>
-          <Checkbox
-            checked={checked}
-            onCheckedChange={() => onToggle(message)}
-            aria-label={`选择邮件 ${message.subject || "(无主题)"}`}
-          />
-        </div>
+      {/* 广告徽章绝对定位在行左上角（红圈 AD 加斜杠，禁止标志式），
+          不占布局：勾选框保持原位居中，正常邮件行不因徽章错位。 */}
+      {message.is_ad && (
+        <span
+          className="absolute top-1 left-1 flex size-[18px] items-center justify-center overflow-hidden rounded-full border border-kumo-danger bg-kumo-base text-[8px] leading-none font-bold text-kumo-danger"
+          title="广告/批量邮件"
+        >
+          AD
+          <span aria-hidden="true" className="absolute h-px w-6 rotate-45 bg-kumo-danger" />
+        </span>
+      )}
+      {/* 勾选不该顺手打开邮件。 */}
+      <div className="shrink-0" onClick={(event) => event.stopPropagation()}>
+        <Checkbox
+          checked={checked}
+          onCheckedChange={() => onToggle(message)}
+          aria-label={`选择邮件 ${message.subject || "(无主题)"}`}
+        />
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
