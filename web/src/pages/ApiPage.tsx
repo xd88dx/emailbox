@@ -78,7 +78,7 @@ export default function ApiPage() {
     >
       {loadError && <p className="mb-4 text-sm text-kumo-danger">{loadError}</p>}
 
-      <div className="grid max-w-5xl gap-6">
+      <div className="grid max-w-5xl min-w-0 gap-6 [&>section]:min-w-0">
         <section className="rounded-lg border border-kumo-line bg-kumo-elevated p-5">
           <h2 className="text-lg font-medium">请求头</h2>
 
@@ -183,7 +183,7 @@ export default function ApiPage() {
                     <td className="py-2 pr-3 align-top font-mono text-xs text-kumo-subtle">
                       {e.method}
                     </td>
-                    <td className="py-2 pr-3 align-top font-mono text-xs whitespace-nowrap">
+                    <td className="py-2 pr-3 align-top font-mono text-xs break-all sm:whitespace-nowrap">
                       {e.path}
                     </td>
                     <td className="py-2 align-top text-kumo-subtle">{e.summary}</td>

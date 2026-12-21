@@ -155,10 +155,9 @@ export function MailToolbar({
     });
 
   return (
-    /* 窄屏必换成两行:导入/导出/刷新 与 批量动作加起来约 500px,416px 的手机上
-       一行放不下,而横向滚动会把「已读」之后的动作永远藏在屏幕外——用户看不到
-       就以为没有。md 起一屏放不下时仍保留横向滚动(1100px 以下整排约需 890px)。 */
-    <div className="flex shrink-0 flex-wrap items-center gap-2 overflow-x-auto border-b border-kumo-line px-4 py-2 md:h-(--ebx-toolbar-h) md:flex-nowrap md:py-0">
+    /* 移动端单行横向滚动:折成三行会吃掉近 1/4 屏高,账号列表只剩几行。
+       按钮不收缩,滑一下就能看到全部动作;桌面端保持原样。 */
+    <div className="flex shrink-0 flex-nowrap items-center gap-2 overflow-x-auto border-b border-kumo-line px-4 py-2 max-sm:[&>*]:shrink-0 md:h-(--ebx-toolbar-h) md:py-0">
       <LinkButton href="/mail/import" variant="secondary" icon={Upload}>
         导入
       </LinkButton>

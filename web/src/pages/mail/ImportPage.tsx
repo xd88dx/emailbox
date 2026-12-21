@@ -126,7 +126,7 @@ export default function ImportPage() {
       </div>
 
       <form onSubmit={submit} className="grid gap-6 lg:grid-cols-[1fr_320px]">
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <Textarea
             label={`账号内容${lineCount > 0 ? `（${lineCount} 行）` : ""}`}
             rows={16}
@@ -144,7 +144,7 @@ export default function ImportPage() {
           <FormatSamples />
         </div>
 
-        <aside className="space-y-4">
+        <aside className="min-w-0 space-y-4">
           <Field label="导入格式">
             <select
               className="min-h-9 w-full rounded-md border border-kumo-line bg-kumo-base px-2 text-sm"
@@ -200,7 +200,7 @@ export default function ImportPage() {
 // 这批账号该写成几段的人，让他们先点开一层才看得到没有道理。
 function FormatSamples() {
   return (
-    <section className="rounded-lg border border-kumo-line bg-kumo-elevated p-5">
+    <section className="min-w-0 rounded-lg border border-kumo-line bg-kumo-elevated p-5 max-sm:p-4">
       <h2 className="text-sm font-medium text-kumo-strong">格式示例</h2>
       <div className="mt-3 overflow-x-auto">
         <table className="w-full text-left text-sm">
@@ -210,7 +210,9 @@ function FormatSamples() {
                 <td className="py-2 pr-4 align-top whitespace-nowrap text-kumo-subtle">
                   {s.label}
                 </td>
-                <td className="py-2 align-top font-mono text-xs whitespace-nowrap">{s.line}</td>
+                <td className="py-2 align-top font-mono text-xs break-all sm:whitespace-nowrap">
+                  {s.line}
+                </td>
               </tr>
             ))}
           </tbody>

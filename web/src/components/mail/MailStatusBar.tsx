@@ -24,7 +24,7 @@ export function MailStatusBar({ stats }: MailStatusBarProps) {
     // [1fr_auto_1fr] 而不是 justify-between：后者只有在左右两段等宽时中段
     // 才落在正中央，统计数字一变化就会偏移。auto 列天然居中。
     // 紧凑(<md)：统计和服务整段隐藏，只剩客服居中一行。
-    <div className="flex shrink-0 flex-wrap items-center justify-center gap-x-4 gap-y-1 border-t border-kumo-line bg-kumo-canvas px-4 py-2 text-xs text-kumo-subtle md:grid md:grid-cols-[1fr_auto_1fr] md:flex-nowrap">
+    <div className="flex shrink-0 flex-nowrap items-center justify-center gap-x-4 overflow-hidden border-t border-kumo-line bg-kumo-canvas px-4 py-2 text-xs whitespace-nowrap text-kumo-subtle max-sm:py-1.5 md:grid md:grid-cols-[1fr_auto_1fr]">
       <div className="hidden flex-wrap items-center justify-center gap-x-4 gap-y-1 md:flex md:justify-self-start">
         <span className="shrink-0 tabular-nums">{stats?.total ?? 0} 托管账号</span>
         <Stat tone="online" label="凭据正常" value={stats?.success} />
@@ -40,7 +40,7 @@ export function MailStatusBar({ stats }: MailStatusBarProps) {
       <p className="flex min-w-0 items-center justify-center gap-x-1 md:justify-self-end md:justify-end">
         <span>客服：</span>
         <a
-          className="break-all rounded-sm text-kumo-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-kumo-focus"
+          className="truncate rounded-sm text-kumo-link max-sm:max-w-[55vw] md:break-all hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-kumo-focus"
           href={`mailto:${SUPPORT_EMAIL}`}
         >
           {SUPPORT_EMAIL}
