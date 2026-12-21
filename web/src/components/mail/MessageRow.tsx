@@ -45,13 +45,27 @@ export const MessageRow = memo(function MessageRow({
       }`}
       style={{ minHeight: MESSAGE_ROW_HEIGHT }}
     >
-      {/* 勾选不该顺手打开邮件。 */}
-      <div className="shrink-0" onClick={(event) => event.stopPropagation()}>
-        <Checkbox
-          checked={checked}
-          onCheckedChange={() => onToggle(message)}
-          aria-label={`选择邮件 ${message.subject || "(无主题)"}`}
-        />
+      {/* 左列：广告徽章在上、勾选框在下。非广告邮件留同尺寸空位，
+          保证每行发件人左边缘对齐，不因徽章有无跳动。 */}
+      <div className="flex shrink-0 flex-col items-center gap-1.5">
+        {message.is_ad ? (
+          <span
+            className="flex size-5 items-center justify-center rounded-full border border-kumo-danger text-[9px] leading-none font-semibold text-kumo-danger"
+            title="广告/批量邮件"
+          >
+            ad
+          </span>
+        ) : (
+          <span className="size-5" aria-hidden="true" />
+        )}
+        {/* 勾选不该顺手打开邮件。 */}
+        <div onClick={(event) => event.stopPropagation()}>
+          <Checkbox
+            checked={checked}
+            onCheckedChange={() => onToggle(message)}
+            aria-label={`选择邮件 ${message.subject || "(无主题)"}`}
+          />
+        </div>
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -81,14 +95,6 @@ export const MessageRow = memo(function MessageRow({
           >
             {message.subject || "(无主题)"}
           </span>
-          {message.is_ad && (
-            <span
-              className="shrink-0 rounded border border-kumo-line px-1 text-[10px] leading-4 font-medium text-kumo-subtle"
-              title="广告/批量邮件"
-            >
-              AD
-            </span>
-          )}
           {message.has_attachments && (
             <Paperclip className="shrink-0 text-kumo-subtle" aria-label="有附件" size={14} />
           )}
