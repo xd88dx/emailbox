@@ -1,6 +1,6 @@
 import { Button } from "@cloudflare/kumo/components/button";
 import { CaretLeft, CaretRight, Plus } from "@phosphor-icons/react";
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import {
   asScope,
   mailApi,
@@ -12,8 +12,13 @@ import type { RefreshStats } from "@/api/jobs";
 import { tenantApi } from "@/api/tenant";
 import { useAsyncAction } from "@/lib/useAsyncAction";
 import { CompactMailFilters } from "./CompactMailFilters";
-import { GroupDeleteDialog } from "./GroupDeleteDialog";
-import { GroupFormDialog } from "./GroupFormDialog";
+// 分组增删改弹窗点开才加载，不进工作台首屏 chunk。
+const GroupDeleteDialog = lazy(() =>
+  import("./GroupDeleteDialog").then((m) => ({ default: m.GroupDeleteDialog })),
+);
+const GroupFormDialog = lazy(() =>
+  import("./GroupFormDialog").then((m) => ({ default: m.GroupFormDialog })),
+);
 import { GroupList } from "./GroupList";
 import { SidebarRow } from "./SidebarRow";
 import { StatusDot, type StatusTone } from "./StatusDot";
@@ -243,24 +248,28 @@ export function MailSidebar({
         </>
       )}
 
-      {dialog?.kind === "create" && (
-        <GroupFormDialog tenantID={tenantID} onClose={() => setDialog(null)} onSaved={saved} />
-      )}
-      {dialog?.kind === "edit" && (
-        <GroupFormDialog
-          tenantID={tenantID}
-          group={dialog.group}
-          onClose={() => setDialog(null)}
-          onSaved={saved}
-        />
-      )}
-      {dialog?.kind === "delete" && (
-        <GroupDeleteDialog
-          tenantID={tenantID}
-          group={dialog.group}
-          onClose={() => setDialog(null)}
-          onDeleted={saved}
-        />
+      {dialog && (
+        <Suspense fallback={null}>
+          {dialog.kind === "create" && (
+            <GroupFormDialog tenantID={tenantID} onClose={() => setDialog(null)} onSaved={saved} />
+          )}
+          {dialog.kind === "edit" && (
+            <GroupFormDialog
+              tenantID={tenantID}
+              group={dialog.group}
+              onClose={() => setDialog(null)}
+              onSaved={saved}
+            />
+          )}
+          {dialog.kind === "delete" && (
+            <GroupDeleteDialog
+              tenantID={tenantID}
+              group={dialog.group}
+              onClose={() => setDialog(null)}
+              onDeleted={saved}
+            />
+          )}
+        </Suspense>
       )}
     </aside>
   );

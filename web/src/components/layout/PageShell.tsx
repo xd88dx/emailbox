@@ -27,11 +27,15 @@ export function PageShell({ title, description, actions, tabs, children }: PageS
     // 只有表单类页面才在 children 内自行限宽。移动端仍收窄内边距，避免 320px
     // 屏幕被两侧留白吃掉。
     <div className="mx-auto flex min-h-full w-full max-w-7xl flex-col px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-8">
-      <header className="mb-6">
+      <header className="mb-6 border-b border-kumo-hairline pb-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
-            <h1 className="display-md text-kumo-strong">{title}</h1>
-            {description && <p className="mt-2 text-sm text-kumo-subtle">{description}</p>}
+            <h1 className="display-sm text-kumo-strong">{title}</h1>
+            {description && (
+              <p className="mt-1.5 max-w-3xl text-sm leading-relaxed text-kumo-subtle">
+                {description}
+              </p>
+            )}
           </div>
           {actions}
         </div>

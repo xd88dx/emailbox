@@ -289,7 +289,8 @@ describe("窄屏分组管理入口", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "管理分组" }));
     });
-    expect(screen.getByRole("heading", { name: "管理分组" })).toBeTruthy();
+    // 管理面板是懒加载 chunk，点开后要等它取回来。
+    expect(await screen.findByRole("heading", { name: "管理分组" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "客户 A 更多操作" })).toBeTruthy();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "客户 A 更多操作" }));
@@ -301,6 +302,6 @@ describe("窄屏分组管理入口", () => {
     await act(async () => {
       fireEvent.click(screen.getByText("编辑"));
     });
-    expect(screen.getByRole("heading", { name: "编辑分组" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "编辑分组" })).toBeTruthy();
   });
 });

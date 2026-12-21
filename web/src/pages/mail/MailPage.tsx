@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { isTerminal, jobApi, type RefreshStats } from "@/api/jobs";
 import {
@@ -12,16 +12,12 @@ import {
   type RefreshStatus,
   type TenantRef,
 } from "@/api/mail";
-import { AccountDrawer } from "@/components/mail/AccountDrawer";
 import { AccountFilterBar } from "@/components/mail/AccountFilterBar";
 import { AccountList } from "@/components/mail/AccountList";
-import { ExportDialog } from "@/components/mail/ExportDialog";
 import { MailShell } from "@/components/mail/MailShell";
 import { MailSidebar } from "@/components/mail/MailSidebar";
 import { MailStatusBar } from "@/components/mail/MailStatusBar";
 import { MailToolbar } from "@/components/mail/MailToolbar";
-import { MessageDetail } from "@/components/mail/MessageDetail";
-import { MessageList } from "@/components/mail/MessageList";
 import { refKey } from "@/components/mail/messageRef";
 import { useAutoRefresh } from "@/lib/useAutoRefresh";
 import {
@@ -34,6 +30,28 @@ import { useAuthStore } from "@/store/authStore";
 import { useJobStore } from "@/store/jobStore";
 import { useSelectionStore } from "@/store/selectionStore";
 import { useTenantStore } from "@/store/tenantStore";
+
+// 邮件列表 / 正文 / 导出 / 编辑抽屉都不进工作台首屏 chunk：
+// 进工作台先看到的是账号列表，正文那套（含 DOMPurify）要等点开邮箱才用得上。
+// 账号行悬停 / 聚焦时预取（见 AccountList 的 onPrefetch），
+// 真正点击时 chunk 通常已经到了，不会多等一次网络。
+const loadMessageList = () =>
+  import("@/components/mail/MessageList").then((m) => ({ default: m.MessageList }));
+const loadMessageDetail = () =>
+  import("@/components/mail/MessageDetail").then((m) => ({ default: m.MessageDetail }));
+const MessageList = lazy(loadMessageList);
+const MessageDetail = lazy(loadMessageDetail);
+const ExportDialog = lazy(() =>
+  import("@/components/mail/ExportDialog").then((m) => ({ default: m.ExportDialog })),
+);
+const AccountDrawer = lazy(() =>
+  import("@/components/mail/AccountDrawer").then((m) => ({ default: m.AccountDrawer })),
+);
+
+function preloadMessagePanes() {
+  void loadMessageList().catch(() => {});
+  void loadMessageDetail().catch(() => {});
+}
 
 interface MailPageProps {
   // scope 由管理员视图传入（/admin/tenants/:id/mail）。不传时看的是自己的工作空间。
@@ -148,14 +166,18 @@ export default function MailPage({ scope }: MailPageProps = {}) {
   // 三个请求中最慢的那个,下拉看起来就像卡住了。
   useEffect(() => {
     if (!tenantID) return undefined;
+    // 过期请求直接取消，而不是只靠 ignore 丢弃结果：
+    // 服务端是单连接 SQLite，被丢弃的查询照样占着连接排队，
+    // 后发的新请求只能等它跑完——快速切换时这就是卡顿来源之一。
+    const controller = new AbortController();
     let ignore = false;
     void (async () => {
       try {
         const [groupResp, statsResp] = await Promise.all([
-          mailApi.groups(tenantID),
+          mailApi.groups(tenantID, controller.signal),
           // 统计失败不该让整页报错:左栏计数少几个数字,
           // 远不如「账号列表明明拿到了却显示加载失败」严重。
-          jobApi.stats(tenantID).catch(() => null),
+          jobApi.stats(tenantID, controller.signal).catch(() => null),
         ]);
         if (ignore) return;
         setGroups(groupResp.data);
@@ -166,28 +188,35 @@ export default function MailPage({ scope }: MailPageProps = {}) {
     })();
     return () => {
       ignore = true;
+      controller.abort();
     };
   }, [tenantID, reloadToken]);
 
   useEffect(() => {
     if (!tenantID) return undefined;
     // ignore 防止「先发的慢请求后到」把新筛选条件的结果覆盖掉——
-    // 用户快速切换分组时这非常容易发生。
+    // 用户快速切换分组时这非常容易发生。abort 则让过期请求
+    // 在服务端也停下来，不占单连接 SQLite 的队列。
+    const controller = new AbortController();
     let ignore = false;
     void (async () => {
       try {
-        const accountResp = await mailApi.accounts(tenantID, {
-          group_id: groupID ?? undefined,
-          q: query || undefined,
-          status: status || undefined,
-          refresh_status: refreshStatus || undefined,
-          // 排序键由本机偏好决定。未读邮箱置顶（未读区域 + 默认区域两个分区）
-          // 由后端每条分页查询里的 (unread_count > 0) DESC 前缀保证，不用传参。
-          sort: accountSort,
-          order: accountSort === "email" ? "asc" : "desc",
-          page,
-          limit: perPage,
-        });
+        const accountResp = await mailApi.accounts(
+          tenantID,
+          {
+            group_id: groupID ?? undefined,
+            q: query || undefined,
+            status: status || undefined,
+            refresh_status: refreshStatus || undefined,
+            // 排序键由本机偏好决定。未读邮箱置顶（未读区域 + 默认区域两个分区）
+            // 由后端每条分页查询里的 (unread_count > 0) DESC 前缀保证，不用传参。
+            sort: accountSort,
+            order: accountSort === "email" ? "asc" : "desc",
+            page,
+            limit: perPage,
+          },
+          controller.signal,
+        );
         if (ignore) return;
         const items = accountResp.data.items;
         setAccounts(items);
@@ -205,6 +234,7 @@ export default function MailPage({ scope }: MailPageProps = {}) {
     })();
     return () => {
       ignore = true;
+      controller.abort();
     };
   }, [
     tenantID,
@@ -318,18 +348,26 @@ export default function MailPage({ scope }: MailPageProps = {}) {
     <div
       className={`${paneClass("messages")} min-h-0 min-w-0 flex-col ${messageWidth} transition-[width] duration-200`}
     >
-      <MessageList
-        tenantID={tenantID}
-        accountID={activeAccount.id}
-        activeMessageKey={openMessage ? refKey(openMessage) : null}
-        onOpen={setOpenMessage}
-        onRemoved={onMessagesRemoved}
-        onClose={closeAccount}
-        onAccountsChanged={onMessagesChanged}
-        readSignal={readSignal}
-        defaultFolder={defaultFolder}
-        showReadFilter={showReadFilter}
-      />
+      <Suspense
+        fallback={
+          <p className="flex-1 p-6 text-sm text-kumo-subtle" role="status">
+            正在加载邮件列表…
+          </p>
+        }
+      >
+        <MessageList
+          tenantID={tenantID}
+          accountID={activeAccount.id}
+          activeMessageKey={openMessage ? refKey(openMessage) : null}
+          onOpen={setOpenMessage}
+          onRemoved={onMessagesRemoved}
+          onClose={closeAccount}
+          onAccountsChanged={onMessagesChanged}
+          readSignal={readSignal}
+          defaultFolder={defaultFolder}
+          showReadFilter={showReadFilter}
+        />
+      </Suspense>
     </div>
   ) : null;
   const detailPane =
@@ -337,13 +375,21 @@ export default function MailPage({ scope }: MailPageProps = {}) {
       <div
         className={`${paneClass("detail")} min-h-0 min-w-0 flex-1 flex-col border-l border-kumo-line`}
       >
-        <MessageDetail
-          tenantID={tenantID}
-          accountID={activeAccount.id}
-          message={openMessage}
-          onClose={() => setOpenMessage(null)}
-          onLoaded={onDetailLoaded}
-        />
+        <Suspense
+          fallback={
+            <p className="flex-1 p-6 text-sm text-kumo-subtle" role="status">
+              正在加载邮件正文…
+            </p>
+          }
+        >
+          <MessageDetail
+            tenantID={tenantID}
+            accountID={activeAccount.id}
+            message={openMessage}
+            onClose={() => setOpenMessage(null)}
+            onLoaded={onDetailLoaded}
+          />
+        </Suspense>
       </div>
     ) : null;
 
@@ -368,6 +414,7 @@ export default function MailPage({ scope }: MailPageProps = {}) {
         loading={loading}
         activeID={activeAccount?.id ?? null}
         onSelect={selectAccount}
+        onPrefetch={preloadMessagePanes}
         onEdit={setEditAccount}
         page={page}
         perPage={perPage}
@@ -434,22 +481,26 @@ export default function MailPage({ scope }: MailPageProps = {}) {
       {accountsPane}
 
       {exporting && (
-        <ExportDialog
-          tenantID={tenantID}
-          groupID={groupID}
-          selectedIDs={selectedIDs}
-          onClose={() => setExporting(false)}
-        />
+        <Suspense fallback={null}>
+          <ExportDialog
+            tenantID={tenantID}
+            groupID={groupID}
+            selectedIDs={selectedIDs}
+            onClose={() => setExporting(false)}
+          />
+        </Suspense>
       )}
 
       {editAccount && (
-        <AccountDrawer
-          tenantID={tenantID}
-          account={editAccount}
-          groups={groups}
-          onClose={() => setEditAccount(null)}
-          onSaved={reload}
-        />
+        <Suspense fallback={null}>
+          <AccountDrawer
+            tenantID={tenantID}
+            account={editAccount}
+            groups={groups}
+            onClose={() => setEditAccount(null)}
+            onSaved={reload}
+          />
+        </Suspense>
       )}
     </MailShell>
   );

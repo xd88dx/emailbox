@@ -1,10 +1,15 @@
 import { Button } from "@cloudflare/kumo/components/button";
 import { LayerCard } from "@cloudflare/kumo/components/layer-card";
 import { Key } from "@phosphor-icons/react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { mailApi, type MailAccount, type TenantRef } from "@/api/mail";
-import { ReauthorizationDialog } from "@/components/mail/ReauthorizationDialog";
+// 重新授权弹窗选中账号才打开，不进令牌页首屏 chunk。
+const ReauthorizationDialog = lazy(() =>
+  import("@/components/mail/ReauthorizationDialog").then((m) => ({
+    default: m.ReauthorizationDialog,
+  })),
+);
 
 interface ReauthorizationPanelProps {
   tenant: TenantRef;
@@ -115,16 +120,18 @@ export function ReauthorizationPanel({ tenant, tenantKey, refreshKey }: Reauthor
       </LayerCard>
 
       {selected && (
-        <ReauthorizationDialog
-          account={selected}
-          tenant={tenant}
-          onClose={() => setSelected(null)}
-          onCompleted={() => {
-            setSelected(null);
-            setMessage("重新授权成功");
-            setLocalRefresh((value) => value + 1);
-          }}
-        />
+        <Suspense fallback={null}>
+          <ReauthorizationDialog
+            account={selected}
+            tenant={tenant}
+            onClose={() => setSelected(null)}
+            onCompleted={() => {
+              setSelected(null);
+              setMessage("重新授权成功");
+              setLocalRefresh((value) => value + 1);
+            }}
+          />
+        </Suspense>
       )}
     </>
   );

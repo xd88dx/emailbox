@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import { Outlet, useMatches } from "react-router-dom";
 import type { RouteHandle } from "@/router/handle";
 import { useAuthStore } from "@/store/authStore";
@@ -18,6 +18,16 @@ import { Footer } from "./Footer";
 //
 // 高度用 dvh 不用 vh：移动端 Safari 的 100vh 不含地址栏，
 // 会让内容底部被浏览器 UI 压住。
+// 页面 chunk 加载期间的占位。只占内容区，侧边栏 / 顶栏 / 页脚保持不动；
+// 预加载（见 router/loaders.ts）让大多数切页根本走不到这里。
+function PageFallback() {
+  return (
+    <p className="flex-1 p-8 text-sm text-kumo-subtle" role="status">
+      正在加载…
+    </p>
+  );
+}
+
 export const Layout = () => {
   // 会话恢复统一在这里做一次。
   //
@@ -54,7 +64,9 @@ export const Layout = () => {
                 : "min-h-0 min-w-0 flex-1 overflow-x-auto overflow-y-auto"
             }
           >
-            <Outlet />
+            <Suspense fallback={<PageFallback />}>
+              <Outlet />
+            </Suspense>
           </main>
           {/* 工作台（shell）页面的客服行并入底部状态条 MailStatusBar，
               这里不再单独渲染，否则底部会多出一行客服。其余应用页保留。 */}
@@ -70,7 +82,9 @@ export const Layout = () => {
       {/* flex 容器：登录/错误这类要垂直居中的页面用 flex-1 填满即可，
           不用再写 calc(100vh - 顶栏 - 页脚) 那种一改布局就失效的魔法数。 */}
       <main className="flex flex-1 flex-col">
-        <Outlet />
+        <Suspense fallback={<PageFallback />}>
+          <Outlet />
+        </Suspense>
       </main>
       <Footer />
     </div>

@@ -128,6 +128,7 @@ type Querier interface {
 	// .sql file contains multi-byte characters and silently truncates the SQL.
 	// Explanations live in pkg/repo/api_keys.go instead.
 	GetAPIKeyByTenant(ctx context.Context, tenantID string) (TenantApiKey, error)
+	GetActiveSessionByTokenHash(ctx context.Context, tokenHash string) (Session, error)
 	GetAdminUser(ctx context.Context, id string) (GetAdminUserRow, error)
 	GetBillingSettings(ctx context.Context) (BillingSetting, error)
 	GetCheckoutByIdempotency(ctx context.Context, arg GetCheckoutByIdempotencyParams) (BillingCheckoutSession, error)

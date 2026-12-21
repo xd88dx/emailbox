@@ -2,12 +2,18 @@ import { Button } from "@cloudflare/kumo/components/button";
 import { Input } from "@cloudflare/kumo/components/input";
 import { LayerCard } from "@cloudflare/kumo/components/layer-card";
 import { Select } from "@cloudflare/kumo/components/select";
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { adminApi, type AdminUser } from "@/api/admin";
 import { PageShell } from "@/components/layout/PageShell";
-import { AssignPlanDialog, type AssignTarget } from "@/components/admin/AssignPlanDialog";
+import type { AssignTarget } from "@/components/admin/AssignPlanDialog";
 import { useAsyncAction } from "@/lib/useAsyncAction";
+import { useDebouncedValue } from "@/lib/useDebouncedValue";
+
+// 分配套餐弹窗点开才加载，不进用户列表首屏。
+const AssignPlanDialog = lazy(() =>
+  import("@/components/admin/AssignPlanDialog").then((m) => ({ default: m.AssignPlanDialog })),
+);
 import { useAuthStore } from "@/store/authStore";
 
 // 管理端只有这一份人员清单。
@@ -21,6 +27,8 @@ const COLUMNS = "grid-cols-[minmax(11rem,2fr)_7rem_5rem_4.5rem_auto]";
 export default function AdminUsersPage() {
   const me = useAuthStore((s) => s.user);
   const [query, setQuery] = useState("");
+  // 逐字输入不逐字发请求：停顿 250ms 后才取数（见 useDebouncedValue）。
+  const debouncedQuery = useDebouncedValue(query);
   const [status, setStatus] = useState("");
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [total, setTotal] = useState(0);
@@ -39,9 +47,13 @@ export default function AdminUsersPage() {
 
   useEffect(() => {
     let ignore = false;
+    const controller = new AbortController();
     void (async () => {
       try {
-        const resp = await adminApi.users({ q: query || undefined, status: status || undefined });
+        const resp = await adminApi.users(
+          { q: debouncedQuery || undefined, status: status || undefined },
+          controller.signal,
+        );
         if (ignore) return;
         setUsers(resp.data.items);
         setTotal(resp.data.pagination.total);
@@ -54,8 +66,9 @@ export default function AdminUsersPage() {
     })();
     return () => {
       ignore = true;
+      controller.abort();
     };
-  }, [query, status, reloadToken]);
+  }, [debouncedQuery, status, reloadToken]);
 
   const act = (fn: () => Promise<unknown>) =>
     void run(async () => {
@@ -244,14 +257,16 @@ export default function AdminUsersPage() {
       </LayerCard>
 
       {planTarget && (
-        <AssignPlanDialog
-          target={planTarget}
-          onClose={() => setPlanTarget(null)}
-          onAssigned={() => {
-            setPlanTarget(null);
-            reload();
-          }}
-        />
+        <Suspense fallback={null}>
+          <AssignPlanDialog
+            target={planTarget}
+            onClose={() => setPlanTarget(null)}
+            onAssigned={() => {
+              setPlanTarget(null);
+              reload();
+            }}
+          />
+        </Suspense>
       )}
     </PageShell>
   );

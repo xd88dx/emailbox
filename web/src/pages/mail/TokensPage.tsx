@@ -38,8 +38,15 @@ export default function TokensPage({ scope }: TokensPageProps = {}) {
   const [groupsKey, setGroupsKey] = useState(0);
   const { error, pending, run } = useAsyncAction();
 
-  const job = useJobStore();
-  const running = job.status !== null && !isTerminal(job.status);
+  // 逐字段订阅，不整表订阅：byAccount / lastEventID 的变化与本页无关，
+  // 整表订阅会让每批任务事件都重渲染整页。
+  const jobID = useJobStore((s) => s.jobID);
+  const jobType = useJobStore((s) => s.jobType);
+  const jobStatus = useJobStore((s) => s.status);
+  const jobProgress = useJobStore((s) => s.progress);
+  const jobRecent = useJobStore((s) => s.recent);
+  const jobSummary = useJobStore((s) => s.summary);
+  const running = jobStatus !== null && !isTerminal(jobStatus);
 
   useEffect(() => {
     if (!tenantKey) return undefined;
@@ -65,11 +72,11 @@ export default function TokensPage({ scope }: TokensPageProps = {}) {
     // 依赖里放 tenantKey 而不是 tenant：后者是每次渲染新建的对象，会让这个
     // effect 每渲染一次就重取一次。
     //
-    // job.status 也在依赖里：任务结束时四个统计数字要跟着更新。用依赖触发重取，
+    // jobStatus 也在依赖里：任务结束时四个统计数字要跟着更新。用依赖触发重取，
     // 而不是在另一个 effect 里 setState 去驱动这个 effect——那是一次没必要的
     // 级联渲染，React 19 的 set-state-in-effect 规则会（正确地）拦下来。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tenantKey, job.status]);
+  }, [tenantKey, jobStatus]);
 
   // 分组单独取一次，不挂在上面那个 effect 上：那个 effect 每次任务状态变化都会重跑，
   // 而分组在一次刷新任务里不会变。
@@ -102,7 +109,7 @@ export default function TokensPage({ scope }: TokensPageProps = {}) {
 
   const stop = () =>
     void run(async () => {
-      if (job.jobID) await jobApi.stop(tenant, job.jobID);
+      if (jobID) await jobApi.stop(tenant, jobID);
     });
 
   if (!tenantKey) {
@@ -181,27 +188,25 @@ export default function TokensPage({ scope }: TokensPageProps = {}) {
         </span>
       </LayerCard>
 
-      {job.jobID && (
+      {jobID && (
         <LayerCard className="mb-6 p-4">
           <Meter
-            label={
-              running ? (job.jobType === "account_check" ? "正在检测" : "正在刷新") : "本次结果"
-            }
-            value={job.progress.total > 0 ? (job.progress.done / job.progress.total) * 100 : 0}
-            customValue={`${job.progress.done} / ${job.progress.total}`}
+            label={running ? (jobType === "account_check" ? "正在检测" : "正在刷新") : "本次结果"}
+            value={jobProgress.total > 0 ? (jobProgress.done / jobProgress.total) * 100 : 0}
+            customValue={`${jobProgress.done} / ${jobProgress.total}`}
           />
           <div className="mt-2 flex flex-wrap gap-4 text-sm">
-            <span className="text-kumo-success">成功 {job.progress.success}</span>
-            <span className="text-kumo-danger">失败 {job.progress.failed}</span>
-            {job.progress.current && (
-              <span className="text-kumo-subtle">当前：{job.progress.current}</span>
+            <span className="text-kumo-success">成功 {jobProgress.success}</span>
+            <span className="text-kumo-danger">失败 {jobProgress.failed}</span>
+            {jobProgress.current && (
+              <span className="text-kumo-subtle">当前：{jobProgress.current}</span>
             )}
-            {job.summary && <span className="text-kumo-subtle">{job.summary}</span>}
+            {jobSummary && <span className="text-kumo-subtle">{jobSummary}</span>}
           </div>
 
-          {job.recent.length > 0 && (
+          {jobRecent.length > 0 && (
             <div className="mt-4 max-h-64 overflow-auto rounded-md border border-kumo-line">
-              {job.recent.map((item, index) => (
+              {jobRecent.map((item, index) => (
                 <div
                   key={`${item.email}-${index}`}
                   className="flex items-start gap-3 border-b border-kumo-hairline px-3 py-1.5 text-sm last:border-b-0"
@@ -242,7 +247,7 @@ export default function TokensPage({ scope }: TokensPageProps = {}) {
         key={tenantKey}
         tenant={tenant}
         tenantKey={tenantKey}
-        refreshKey={`${job.jobID ?? ""}:${job.status ?? ""}`}
+        refreshKey={`${jobID ?? ""}:${jobStatus ?? ""}`}
       />
 
       {stats && Object.keys(stats.by_error_kind).length > 0 && (

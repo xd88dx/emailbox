@@ -230,19 +230,24 @@ func (m *Manager) nextSeq(ctx context.Context, jobID string) int64 {
 // 事件写失败只记日志：它是观测通道，不该让业务跟着失败。
 // 真正的进度以 jobs 表的计数为准，前端断线重连时看到的也是那个。
 func (m *Manager) emit(ctx context.Context, jobID, kind string, payload any) {
+	if err := m.emitTo(ctx, m.store, jobID, kind, payload); err != nil {
+		slog.Warn("写任务事件失败", "job_id", jobID, "kind", kind, "error", err)
+		return
+	}
+	m.broker.Notify(jobID)
+}
+
+// emitTo 把事件写进调用方给的 store（可以是事务句柄），不唤醒订阅者——
+// 事务还没提交就唤醒，订阅者读到的还是旧数据。调用方提交后再 Notify。
+func (m *Manager) emitTo(ctx context.Context, store *repo.Store, jobID, kind string, payload any) error {
 	encoded := "{}"
 	if payload != nil {
 		if b, err := json.Marshal(payload); err == nil {
 			encoded = string(b)
 		}
 	}
-	event := model.JobEvent{
+	return store.CreateJobEvent(ctx, model.JobEvent{
 		ID: uuid.NewString(), JobID: jobID, Seq: m.nextSeq(ctx, jobID),
 		Kind: kind, Payload: encoded,
-	}
-	if err := m.store.CreateJobEvent(ctx, event); err != nil {
-		slog.Warn("写任务事件失败", "job_id", jobID, "kind", kind, "error", err)
-		return
-	}
-	m.broker.Notify(jobID)
+	})
 }

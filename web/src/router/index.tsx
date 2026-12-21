@@ -2,25 +2,15 @@ import { createBrowserRouter } from "react-router-dom";
 import { Layout } from "@/components/layout";
 import { AdminRoute } from "./AdminRoute";
 import { appRoute, shellRoute } from "./handle";
+import { Pages } from "./loaders";
 import { ProtectedRoute, PublicRoute } from "./RouteGuards";
-import HomePage from "@/pages/HomePage";
-import PricingPage from "@/pages/PricingPage";
-import LoginPage from "@/pages/LoginPage";
-import RegisterPage from "@/pages/RegisterPage";
-import ProfileSettingsPage from "@/pages/ProfileSettingsPage";
-import SecuritySettingsPage from "@/pages/SecuritySettingsPage";
-import PrivacyPage from "@/pages/PrivacyPage";
-import TermsPage from "@/pages/TermsPage";
+// ErrorPage 保持静态导入：它是懒加载失败时的兜底，
+// 自己再懒加载等于兜底也可能加载不出来。
 import ErrorPage from "@/pages/ErrorPage";
-import MailPage from "@/pages/mail/MailPage";
-import ImportPage from "@/pages/mail/ImportPage";
-import TokensPage from "@/pages/mail/TokensPage";
-import UsagePage from "@/pages/UsagePage";
-import ApiPage from "@/pages/ApiPage";
-import AdminOverviewPage from "@/pages/admin/AdminOverviewPage";
-import AdminUsersPage from "@/pages/admin/AdminUsersPage";
-import AdminPlansPage from "@/pages/admin/AdminPlansPage";
-import AdminTenantMailPage from "@/pages/admin/AdminTenantMailPage";
+
+// 每个页面一个 chunk，首屏只下载当前页（见 loaders.ts）。
+// Suspense 边界在 Layout 里，加载期间侧边栏 / 顶栏保持不动，
+// 只有内容区短暂显示占位，不会整页白屏。
 
 // 工作区（租户）在**前端不露面**：一个用户就是一个工作区，界面上不提这个概念。
 // 后端仍保留多租户模型与 API 的 tenantID，用于隔离和未来协作能力。
@@ -35,13 +25,13 @@ export const router = createBrowserRouter([
     errorElement: <ErrorPage />,
     children: [
       // 公开页：无 handle，走顶栏 + 文档流那一套。
-      { index: true, element: <HomePage /> },
-      { path: "pricing", element: <PricingPage /> },
+      { index: true, element: <Pages.Home /> },
+      { path: "pricing", element: <Pages.Pricing /> },
       {
         path: "login",
         element: (
           <PublicRoute>
-            <LoginPage />
+            <Pages.Login />
           </PublicRoute>
         ),
       },
@@ -49,30 +39,30 @@ export const router = createBrowserRouter([
         path: "register",
         element: (
           <PublicRoute>
-            <RegisterPage />
+            <Pages.Register />
           </PublicRoute>
         ),
       },
-      { path: "legal/privacy-policy", element: <PrivacyPage /> },
-      { path: "legal/terms", element: <TermsPage /> },
+      { path: "legal/privacy-policy", element: <Pages.Privacy /> },
+      { path: "legal/terms", element: <Pages.Terms /> },
 
       // 应用页：左侧导航栏 + 右侧内容区，没有顶栏。
       // 两个邮箱工作台再带 shell——内容区自身不滚动。
-      { path: "mail", element: protect(<MailPage />), handle: shellRoute },
-      { path: "mail/import", element: protect(<ImportPage />), handle: appRoute },
-      { path: "mail/tokens", element: protect(<TokensPage />), handle: appRoute },
-      { path: "settings/profile", element: protect(<ProfileSettingsPage />), handle: appRoute },
-      { path: "settings/security", element: protect(<SecuritySettingsPage />), handle: appRoute },
-      { path: "settings/usage", element: protect(<UsagePage />), handle: appRoute },
-      { path: "settings/api", element: protect(<ApiPage />), handle: appRoute },
-      { path: "admin", element: admin(<AdminOverviewPage />), handle: appRoute },
-      { path: "admin/users", element: admin(<AdminUsersPage />), handle: appRoute },
+      { path: "mail", element: protect(<Pages.Mail />), handle: shellRoute },
+      { path: "mail/import", element: protect(<Pages.Import />), handle: appRoute },
+      { path: "mail/tokens", element: protect(<Pages.Tokens />), handle: appRoute },
+      { path: "settings/profile", element: protect(<Pages.Profile />), handle: appRoute },
+      { path: "settings/security", element: protect(<Pages.Security />), handle: appRoute },
+      { path: "settings/usage", element: protect(<Pages.Usage />), handle: appRoute },
+      { path: "settings/api", element: protect(<Pages.Api />), handle: appRoute },
+      { path: "admin", element: admin(<Pages.AdminOverview />), handle: appRoute },
+      { path: "admin/users", element: admin(<Pages.AdminUsers />), handle: appRoute },
       {
         path: "admin/tenants/:tenantID/mail",
-        element: admin(<AdminTenantMailPage />),
+        element: admin(<Pages.AdminTenantMail />),
         handle: shellRoute,
       },
-      { path: "admin/plans", element: admin(<AdminPlansPage />), handle: appRoute },
+      { path: "admin/plans", element: admin(<Pages.AdminPlans />), handle: appRoute },
     ],
   },
 ]);

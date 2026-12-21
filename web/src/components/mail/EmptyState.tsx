@@ -32,10 +32,14 @@ export function EmptyState({
         .filter(Boolean)
         .join(" ")}
     >
-      <IconComponent size={48} weight="duotone" className="text-kumo-inactive" aria-hidden />
-      <p className="text-sm font-medium text-kumo-subtle">{title}</p>
-      {description && <p className="max-w-xs text-xs text-kumo-subtle">{description}</p>}
-      {action}
+      <span className="flex size-14 items-center justify-center rounded-full bg-kumo-tint">
+        <IconComponent size={28} weight="duotone" className="text-kumo-subtle" aria-hidden />
+      </span>
+      <p className="text-sm font-medium text-kumo-strong">{title}</p>
+      {description && (
+        <p className="max-w-sm text-sm leading-relaxed text-kumo-subtle">{description}</p>
+      )}
+      {action && <div className="mt-2">{action}</div>}
     </div>
   );
 }

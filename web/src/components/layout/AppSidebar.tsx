@@ -16,6 +16,7 @@ import {
 import { useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { currentTheme, setTheme, type ResolvedTheme } from "@/lib/theme";
+import { preloadRoute } from "@/router/loaders";
 import { useAuthStore } from "@/store/authStore";
 
 // 登录后的常驻导航栏。取代了原来的顶栏——所有全局入口都收在这里。
@@ -93,7 +94,9 @@ export function AppSidebar() {
     >
       <Link
         to="/mail"
-        className="flex h-14 shrink-0 items-center gap-2.5 px-3.5 text-kumo-strong"
+        onMouseEnter={() => preloadRoute("/mail")}
+        onFocus={() => preloadRoute("/mail")}
+        className="flex h-14 shrink-0 items-center gap-2.5 border-b border-kumo-hairline px-3.5 text-kumo-strong"
         title="Emailbox"
       >
         <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-linear-to-br from-ebx-brand-grad-from to-ebx-brand-grad-to text-white">
@@ -115,7 +118,11 @@ export function AppSidebar() {
             className="mt-3 flex flex-col gap-0.5 border-t border-kumo-line pt-3"
           >
             {/* 收起时标题藏掉，只留分隔线：图标列里塞两个字只会被截断。 */}
-            <p className={`${labelClass} px-2 pb-1 text-xs text-kumo-subtle`}>管理</p>
+            <p
+              className={`${labelClass} px-2 pb-1.5 text-[11px] font-medium tracking-[0.08em] text-kumo-subtle`}
+            >
+              管理
+            </p>
             {MANAGE.map((item) => (
               <SidebarLink
                 key={item.to}
@@ -149,6 +156,8 @@ export function AppSidebar() {
         <div className="mt-2 border-t border-kumo-line pt-2">
           <NavLink
             to="/settings/profile"
+            onMouseEnter={() => preloadRoute("/settings/profile")}
+            onFocus={() => preloadRoute("/settings/profile")}
             title={user?.email}
             className={({ isActive }) =>
               `flex min-h-9 items-center gap-2.5 rounded-lg px-2 text-sm ${
@@ -205,12 +214,15 @@ function SidebarLink({
     <NavLink
       to={item.to}
       end={item.end}
+      // 悬停 / 聚焦时预取目标页 chunk，点击时就不用再等网络（见 router/loaders.ts）。
+      onMouseEnter={() => preloadRoute(item.to)}
+      onFocus={() => preloadRoute(item.to)}
       // 收起时文字没了，title 是唯一的说明。
       title={collapsed ? item.label : undefined}
       className={({ isActive }) =>
-        `flex min-h-9 items-center gap-2.5 rounded-lg px-2 text-sm ${
+        `relative flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors ${
           isActive
-            ? "bg-kumo-tint font-medium text-kumo-strong"
+            ? "bg-kumo-tint font-medium text-kumo-strong before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-kumo-strong"
             : "text-kumo-default hover:bg-kumo-tint hover:text-kumo-strong"
         }`
       }

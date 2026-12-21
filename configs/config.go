@@ -547,7 +547,17 @@ func getEnvBool(k string, d bool) (bool, error) {
 // sqliteDSN 拼接 SQLite DSN。加了 file: 前缀后整串会按 URI 解析，
 // 路径里未转义的 ? 和 # 会截断文件名，并把 pragma 一起丢掉。
 func sqliteDSN(path string) string {
-	const pragmas = "_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
+	// journal_mode(WAL) + synchronous(NORMAL)：默认的 rollback journal
+	// 每次写事务都要 fsync 并阻塞读，批量任务逐账号写回时尤其明显，
+	// 界面上的列表请求只能在单连接后面排队。WAL 下写不阻塞读，
+	// NORMAL 只在 checkpoint 时 fsync——断电可能丢最后几个事务，
+	// 但不会损坏库；托管凭据的权威副本在上游邮箱服务商那边，
+	// 这个取舍对本项目成立。cache_size 负数是 KiB，这里给 16 MiB 页缓存，
+	// 账号列表的筛选 / 排序基本都能命中内存。temp_store(MEMORY)
+	// 让排序与临时表不落盘。
+	const pragmas = "_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)" +
+		"&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)" +
+		"&_pragma=cache_size(-16384)&_pragma=temp_store(MEMORY)"
 	if strings.HasPrefix(path, "file:") {
 		if strings.Contains(path, "?") {
 			return path + "&" + pragmas

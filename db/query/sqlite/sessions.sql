@@ -12,3 +12,9 @@ DELETE FROM sessions WHERE id = ?;
 DELETE FROM sessions WHERE user_id = ?;
 -- name: DeleteExpiredSessions :exec
 DELETE FROM sessions WHERE expires_at <= CURRENT_TIMESTAMP;
+-- name: GetActiveSessionByTokenHash :one
+SELECT sessions.* FROM sessions
+JOIN users ON users.id = sessions.user_id
+WHERE sessions.token_hash = ? AND sessions.expires_at > CURRENT_TIMESTAMP
+  AND users.status = 'active'
+LIMIT 1;

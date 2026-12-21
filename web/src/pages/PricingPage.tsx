@@ -1,4 +1,5 @@
 import { Button, LinkButton } from "@cloudflare/kumo/components/button";
+import { Check } from "@phosphor-icons/react";
 import { LayerCard } from "@cloudflare/kumo/components/layer-card";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -41,9 +42,27 @@ export default function PricingPage() {
   return (
     <PageShell title="价格与额度" description="先了解免费使用范围，再选择适合你的邮箱托管额度。">
       {state.status === "loading" && (
-        <p role="status" className="text-sm text-kumo-subtle">
-          正在加载当前价格与额度…
-        </p>
+        <div
+          role="status"
+          aria-label="正在加载当前价格与额度"
+          className="grid gap-5 md:grid-cols-2 xl:grid-cols-3"
+        >
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              aria-hidden
+              className="rounded-xl border border-kumo-line bg-kumo-base p-6"
+            >
+              <div className="h-5 w-24 animate-pulse rounded bg-kumo-tint" />
+              <div className="mt-6 h-9 w-32 animate-pulse rounded bg-kumo-tint" />
+              <div className="mt-8 space-y-3">
+                {[0, 1, 2, 3].map((j) => (
+                  <div key={j} className="h-4 animate-pulse rounded bg-kumo-tint" />
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
       )}
       {state.status === "error" && (
         <div className="space-y-3">
@@ -70,8 +89,8 @@ export default function PricingPage() {
                 : "当前暂无可购买的付费套餐，可先按下方免费套餐额度使用。"
               : "当前付费购买暂未开放，可先按下方免费套餐额度使用。"}
           </p>
-          <div className="grid items-start gap-5 md:grid-cols-2 xl:grid-cols-3">
-            <LayerCard className="min-w-0 p-5 sm:p-6">
+          <div className="grid items-stretch gap-5 md:grid-cols-2 xl:grid-cols-3">
+            <LayerCard className="flex min-w-0 flex-col p-5 sm:p-6">
               <h2 className="text-lg font-semibold wrap-anywhere text-kumo-strong">
                 {state.data.free_plan.name}
               </h2>
@@ -79,7 +98,7 @@ export default function PricingPage() {
               <p className="mt-2 text-sm text-kumo-subtle">在以下额度内使用，无需付款</p>
               <PlanLimits plan={state.data.free_plan} />
               <LinkButton
-                className="mt-6 w-full"
+                className="mt-auto w-full"
                 href={authed ? "/mail" : "/register"}
                 variant="secondary"
               >
@@ -87,7 +106,7 @@ export default function PricingPage() {
               </LinkButton>
             </LayerCard>
             {state.data.paid_plans.map((plan, index) => (
-              <LayerCard key={index} className="min-w-0 p-5 sm:p-6">
+              <LayerCard key={index} className="flex min-w-0 flex-col p-5 sm:p-6">
                 <h2 className="text-lg font-semibold wrap-anywhere text-kumo-strong">
                   {plan.name}
                 </h2>
@@ -99,14 +118,14 @@ export default function PricingPage() {
                 <PlanLimits plan={plan} />
                 {state.data.billing_enabled ? (
                   <LinkButton
-                    className="mt-6 w-full"
+                    className="mt-auto w-full"
                     href={authed ? "/settings/usage" : "/register"}
                     variant="secondary"
                   >
                     {authed ? "查看订阅选项" : "注册后订阅"}
                   </LinkButton>
                 ) : (
-                  <p className="mt-6 text-sm text-kumo-subtle">付费购买暂未开放</p>
+                  <p className="mt-auto text-sm text-kumo-subtle">付费购买暂未开放</p>
                 )}
               </LayerCard>
             ))}
@@ -140,16 +159,19 @@ export default function PricingPage() {
 
 function PlanLimits({ plan }: { plan: PublicPlan }) {
   return (
-    <dl className="mt-6 space-y-3 border-t border-kumo-line pt-5 text-sm">
+    <dl className="mt-6 mb-6 space-y-3 border-t border-kumo-line pt-5 text-sm">
       {[
         { label: "托管邮箱", limit: plan.max_accounts, unit: "个" },
         { label: "邮箱分组", limit: plan.max_groups, unit: "个" },
         { label: "每日取件", limit: plan.daily_mail_fetch, unit: "次" },
         { label: "每日翻译", limit: plan.daily_translate, unit: "次" },
       ].map(({ label, limit, unit }) => (
-        <div key={label} className="flex flex-wrap justify-between gap-x-4 gap-y-1">
-          <dt className="text-kumo-subtle">{label}</dt>
-          <dd className="font-medium text-kumo-strong">
+        <div key={label} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <dt className="flex items-center gap-2 text-kumo-subtle">
+            <Check size={14} aria-hidden className="text-kumo-success" />
+            {label}
+          </dt>
+          <dd className="font-medium text-kumo-strong tabular-nums">
             {limit === -1 ? "不限" : `${limit.toLocaleString("zh-CN")} ${unit}`}
           </dd>
         </div>

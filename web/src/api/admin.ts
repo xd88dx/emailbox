@@ -87,8 +87,10 @@ const base = "/api/v1/admin";
 export const adminApi = {
   stats: async () => (await client.get<ApiResponse<PlatformStats>>(`${base}/stats`)).data,
 
-  users: async (params: { q?: string; status?: string; platform_role?: string; page?: number }) =>
-    (await client.get<ApiResponse<Page<AdminUser>>>(`${base}/users`, { params })).data,
+  users: async (
+    params: { q?: string; status?: string; platform_role?: string; page?: number },
+    signal?: AbortSignal,
+  ) => (await client.get<ApiResponse<Page<AdminUser>>>(`${base}/users`, { params, signal })).data,
   user: async (userID: string) =>
     (await client.get<ApiResponse<AdminUser>>(`${base}/users/${userID}`)).data,
   updateUser: async (userID: string, data: { status?: string; platform_role?: string }) =>

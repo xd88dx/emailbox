@@ -209,15 +209,23 @@ export function MessageList({
 
   useEffect(() => {
     let ignore = false;
+    // 切账号 / 切文件夹时取消上一笔上游请求：它要过代理打 IMAP，
+    // 留着跑只会和当前请求抢同一条上游连接，当前列表反而更慢。
+    const controller = new AbortController();
     const force = forceRef.current;
     forceRef.current = false;
     void (async () => {
       try {
-        const resp = await mailApi.messages(tenantID, accountID, {
-          folder,
-          top: PAGE_SIZE,
-          refresh: force || undefined,
-        });
+        const resp = await mailApi.messages(
+          tenantID,
+          accountID,
+          {
+            folder,
+            top: PAGE_SIZE,
+            refresh: force || undefined,
+          },
+          controller.signal,
+        );
         if (ignore) return;
         patch(key, (prev) => ({
           ...prev,
@@ -240,6 +248,7 @@ export function MessageList({
     })();
     return () => {
       ignore = true;
+      controller.abort();
     };
   }, [key, tenantID, accountID, folder, patch, onAccountsChanged]);
 

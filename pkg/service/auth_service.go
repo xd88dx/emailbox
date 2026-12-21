@@ -292,6 +292,13 @@ func TokenHash(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
 }
+
+// Authenticate 只校验会话本身（未过期 + 用户未被禁用），给认证中间件用。
+// 它不取租户列表：中间件每个请求都跑，租户列表只有 /auth/me 需要。
+func (s *AuthService) Authenticate(ctx context.Context, token string) (*model.Session, error) {
+	return s.store.GetActiveSession(ctx, TokenHash(token))
+}
+
 func (s *AuthService) Session(ctx context.Context, token string) (*model.AuthResponse, *model.Session, error) {
 	session, err := s.store.GetSession(ctx, TokenHash(token))
 	if err != nil {

@@ -99,8 +99,8 @@ function QuotaCard({
   items: { label: string; used: number; limit: number }[];
 }) {
   return (
-    <section className="rounded-lg border border-kumo-line bg-kumo-elevated p-5">
-      <h2 className="text-lg font-medium">{title}</h2>
+    <section className="rounded-xl border border-kumo-line bg-kumo-base p-5 sm:p-6">
+      <h2 className="text-base font-semibold text-kumo-strong">{title}</h2>
       <div className="mt-4 space-y-5">
         {items.map((item) => (
           <QuotaMeter key={item.label} {...item} />

@@ -2,6 +2,7 @@ import { LinkButton } from "@cloudflare/kumo/components/button";
 import { ArrowRight, Envelope } from "@phosphor-icons/react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { SUPPORT_EMAIL } from "@/lib/support";
+import { preloadRoute } from "@/router/loaders";
 import { useAuthStore } from "@/store/authStore";
 
 const textLinkClassName =
@@ -36,6 +37,8 @@ export function PublicHeader() {
           <div className="flex items-center gap-6">
             <NavLink
               to="/pricing"
+              onMouseEnter={() => preloadRoute("/pricing")}
+              onFocus={() => preloadRoute("/pricing")}
               className={`${textLinkClassName} aria-[current=page]:text-kumo-strong`}
             >
               价格
@@ -64,7 +67,12 @@ export function PublicHeader() {
             ) : (
               <>
                 {!onLogin && (
-                  <Link to="/login" className={textLinkClassName}>
+                  <Link
+                    to="/login"
+                    className={textLinkClassName}
+                    onMouseEnter={() => preloadRoute("/login")}
+                    onFocus={() => preloadRoute("/login")}
+                  >
                     登录
                   </Link>
                 )}

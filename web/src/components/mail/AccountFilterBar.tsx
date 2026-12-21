@@ -3,10 +3,15 @@ import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
 import { Input } from "@cloudflare/kumo/components/input";
 import { Select } from "@cloudflare/kumo/components/select";
 import { CaretUpDown, GearSix, X } from "@phosphor-icons/react";
-import { useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import type { AccountStatus, MailGroupNode, TenantRef } from "@/api/mail";
-import { GroupManagerDialog } from "./GroupManagerDialog";
+import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import { groupSelectItems } from "./groupOptions";
+
+// 分组管理弹窗只在点「管理」时才需要，不进工作台首屏 chunk。
+const GroupManagerDialog = lazy(() =>
+  import("./GroupManagerDialog").then((m) => ({ default: m.GroupManagerDialog })),
+);
 
 const STATUS_ITEMS = [
   { label: "全部状态", value: "" },
@@ -45,6 +50,39 @@ export function AccountFilterBar({
   onGroupsChanged,
 }: AccountFilterBarProps) {
   const [managerOpen, setManagerOpen] = useState(false);
+  // 输入先落在本地 draft 里，停顿 250ms 后才提交给上层取数。
+  // 此前每敲一个字就写一次 URL 并发一次账号列表请求，整棵工作台
+  // 组件树也跟着逐字重渲染——输入越快越卡。draft 本地化后，
+  // 逐字输入只重渲染这一栏。
+  const [draft, setDraft] = useState(query);
+  // committed 是「已经提交给上层的值」，prevQuery 用来分辨 query 的变化
+  // 是自己提交引起的（query === committed）还是外部的（地址栏 / 后退，
+  // query !== committed，此时以外部为准同步 draft）。
+  // 全部用渲染期同步而不是 effect 里 setState：后者会晚一帧，
+  // 且被 react-hooks/set-state-in-effect 拦。
+  const [committed, setCommitted] = useState(query);
+  const [prevQuery, setPrevQuery] = useState(query);
+  const debouncedDraft = useDebouncedValue(draft);
+  if (query !== prevQuery) {
+    setPrevQuery(query);
+    if (query !== committed) {
+      setCommitted(query);
+      setDraft(query);
+    }
+  } else if (debouncedDraft !== committed && debouncedDraft === draft) {
+    // 输入停顿够了且 draft 已稳定，把它提升为提交值；
+    // 真正通知上层在下面的 effect 里（渲染期不能调父组件回调）。
+    setCommitted(debouncedDraft);
+  }
+  useEffect(() => {
+    if (committed !== query) onQueryChange(committed);
+  }, [committed, query, onQueryChange]);
+  const clearQuery = () => {
+    // 清除是明确动作，立即生效，不等防抖。
+    setDraft("");
+    setCommitted("");
+    onQueryChange("");
+  };
   const currentStatusLabel =
     STATUS_ITEMS.find((item) => item.value === status)?.label ?? "全部状态";
   return (
@@ -90,15 +128,15 @@ export function AccountFilterBar({
             className="w-full pr-7"
             placeholder="筛选邮箱或备注"
             aria-label="按关键字筛选"
-            value={query}
-            onChange={(e) => onQueryChange(e.target.value)}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
           />
-          {query && (
+          {draft && (
             <button
               type="button"
               aria-label="清除关键字"
               className="absolute inset-y-0 right-0 flex w-7 items-center justify-center text-kumo-subtle hover:text-kumo-strong"
-              onClick={() => onQueryChange("")}
+              onClick={clearQuery}
             >
               <X size={12} />
             </button>
@@ -133,12 +171,14 @@ export function AccountFilterBar({
       </div>
 
       {managerOpen && (
-        <GroupManagerDialog
-          tenantID={tenantID}
-          groups={groups}
-          onClose={() => setManagerOpen(false)}
-          onGroupsChanged={onGroupsChanged}
-        />
+        <Suspense fallback={null}>
+          <GroupManagerDialog
+            tenantID={tenantID}
+            groups={groups}
+            onClose={() => setManagerOpen(false)}
+            onGroupsChanged={onGroupsChanged}
+          />
+        </Suspense>
       )}
     </header>
   );

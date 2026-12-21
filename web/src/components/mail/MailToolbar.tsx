@@ -8,12 +8,12 @@ import {
   Trash,
   Upload,
   CheckCircle,
+  GearSix,
   type IconProps,
 } from "@phosphor-icons/react";
-import { forwardRef, useEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { isTerminal, jobApi } from "@/api/jobs";
 import { mailApi, type TenantRef } from "@/api/mail";
-import { MailSettingsDialog } from "@/components/mail/MailSettingsDialog";
 import type { AccountSortRule, DefaultFolder, DeleteMode } from "@/lib/mailPrefs";
 import { useAsyncAction } from "@/lib/useAsyncAction";
 import { useJobStore } from "@/store/jobStore";
@@ -56,6 +56,11 @@ interface MailToolbarProps {
   onDeleteModeChange: (mode: DeleteMode) => void;
 }
 
+// 设置弹窗点齿轮才打开，本体（含自动刷新控件）不进工作台首屏 chunk。
+const MailSettingsDialog = lazy(() =>
+  import("@/components/mail/MailSettingsDialog").then((m) => ({ default: m.MailSettingsDialog })),
+);
+
 // 用 forwardRef 保持与 Phosphor 图标同一个类型,Kumo 的 icon prop 只接受图标组件。
 const SpinningCircle = forwardRef<SVGSVGElement, IconProps>((props, ref) => (
   <CircleNotch
@@ -93,20 +98,23 @@ export function MailToolbar({
 
   // 本页提交的任务。jobStore 是全局共享的,只有 jobID 对得上时才把进度
   // 显示在这两个按钮上——否则从 Token 页带回来的刷新任务会串到收信按钮上。
-  const job = useJobStore();
+  // 只订阅用到的三个字段。整表订阅的话，每批任务事件（byAccount / recent）
+  // 都会让工具栏跟着重渲染，而它根本不显示那些数据。
+  const jobID = useJobStore((s) => s.jobID);
+  const jobStatus = useJobStore((s) => s.status);
+  const jobProgress = useJobStore((s) => s.progress);
   const [ownJob, setOwnJob] = useState<{ id: string; kind: "unread" | "read" } | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const reloadedRef = useRef<string | null>(null);
-  const active = Boolean(
-    ownJob && job.jobID === ownJob.id && !(job.status && isTerminal(job.status)),
-  );
+  const active = Boolean(ownJob && jobID === ownJob.id && !(jobStatus && isTerminal(jobStatus)));
 
   useEffect(() => {
-    if (!ownJob || job.jobID !== ownJob.id) return;
-    if (!job.status || !isTerminal(job.status)) return;
+    if (!ownJob || jobID !== ownJob.id) return;
+    if (!jobStatus || !isTerminal(jobStatus)) return;
     if (reloadedRef.current === ownJob.id) return;
     reloadedRef.current = ownJob.id;
     onReload();
-  }, [job.status, job.jobID, ownJob, onReload]);
+  }, [jobStatus, jobID, ownJob, onReload]);
 
   const startJob = (id: string, kind: "unread" | "read") => {
     useJobStore.getState().watch(tenantID, id, kind === "unread" ? "unread_check" : "mark_read");
@@ -137,7 +145,7 @@ export function MailToolbar({
   const runningUnread = active && ownJob?.kind === "unread";
   const runningRead = active && ownJob?.kind === "read";
   const refreshPercent =
-    job.progress.total > 0 ? Math.min(100, (job.progress.done / job.progress.total) * 100) : 0;
+    jobProgress.total > 0 ? Math.min(100, (jobProgress.done / jobProgress.total) * 100) : 0;
   const readPercent = refreshPercent;
   const act = (fn: () => Promise<unknown>) =>
     void run(async () => {
@@ -240,18 +248,34 @@ export function MailToolbar({
       {/* 设置项（信箱偏好 / 自动刷新）收进齿轮弹窗，工具栏只留操作按钮：
           这些设置是偶尔改一次的偏好，常驻在动作条上既挤位置又要解释。 */}
       <div className="ml-auto flex shrink-0 items-center">
-        <MailSettingsDialog
-          defaultFolder={defaultFolder}
-          onDefaultFolderChange={onDefaultFolderChange}
-          showReadFilter={showReadFilter}
-          onShowReadFilterChange={onShowReadFilterChange}
-          accountSort={accountSort}
-          onAccountSortChange={onAccountSortChange}
-          deleteMode={deleteMode}
-          onDeleteModeChange={onDeleteModeChange}
-          autoRunning={autoRunning}
-          onAutoRefreshEnabled={onAutoRefreshEnabled}
-        />
+        <Button
+          variant="secondary"
+          shape="square"
+          size="sm"
+          aria-label="信箱设置"
+          title="信箱设置"
+          onClick={() => setSettingsOpen(true)}
+        >
+          <GearSix size={16} />
+        </Button>
+        {settingsOpen && (
+          <Suspense fallback={null}>
+            <MailSettingsDialog
+              open={settingsOpen}
+              onOpenChange={setSettingsOpen}
+              defaultFolder={defaultFolder}
+              onDefaultFolderChange={onDefaultFolderChange}
+              showReadFilter={showReadFilter}
+              onShowReadFilterChange={onShowReadFilterChange}
+              accountSort={accountSort}
+              onAccountSortChange={onAccountSortChange}
+              deleteMode={deleteMode}
+              onDeleteModeChange={onDeleteModeChange}
+              autoRunning={autoRunning}
+              onAutoRefreshEnabled={onAutoRefreshEnabled}
+            />
+          </Suspense>
+        )}
       </div>
     </div>
   );

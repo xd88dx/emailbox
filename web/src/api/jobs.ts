@@ -194,8 +194,9 @@ export const jobApi = {
   stop: async (tenant: TenantRef, jobID: string) =>
     (await client.post<ApiResponse<null>>(`${mailBase(tenant)}/jobs/${jobID}/stop`)).data,
 
-  stats: async (tenant: TenantRef) =>
-    (await client.get<ApiResponse<RefreshStats>>(`${mailBase(tenant)}/refresh/stats`)).data,
+  stats: async (tenant: TenantRef, signal?: AbortSignal) =>
+    (await client.get<ApiResponse<RefreshStats>>(`${mailBase(tenant)}/refresh/stats`, { signal }))
+      .data,
 
   logs: async (
     tenant: TenantRef,

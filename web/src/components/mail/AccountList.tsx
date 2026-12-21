@@ -1,9 +1,10 @@
 import { Badge } from "@cloudflare/kumo/components/badge";
-import { Button } from "@cloudflare/kumo/components/button";
+import { Button, LinkButton } from "@cloudflare/kumo/components/button";
 import { Checkbox } from "@cloudflare/kumo/components/checkbox";
 import { Pagination } from "@cloudflare/kumo/components/pagination";
 import { Select } from "@cloudflare/kumo/components/select";
 import { PencilSimple, Tray } from "@phosphor-icons/react";
+import { memo } from "react";
 import type { AccountStatus, MailAccount } from "@/api/mail";
 import type { RecentItem } from "@/store/jobStore";
 import { useSelectionStore } from "@/store/selectionStore";
@@ -43,6 +44,8 @@ interface AccountListProps {
   // 否则用户滚动几屏之后就不知道右边的邮件属于哪个邮箱了。
   activeID: string | null;
   onSelect: (account: MailAccount) => void;
+  // 悬停 / 聚焦账号行时预取邮件面板 chunk，点击时不用再等网络。
+  onPrefetch?: () => void;
   onEdit: (account: MailAccount) => void;
   page: number;
   perPage: number;
@@ -61,6 +64,7 @@ export function AccountList({
   loading,
   activeID,
   onSelect,
+  onPrefetch,
   onEdit,
   page,
   perPage,
@@ -107,7 +111,12 @@ export function AccountList({
           <EmptyState
             icon={Tray}
             title="暂无符合条件的邮箱账号"
-            description="点击工具栏中的「导入」添加账号凭据，或调整当前筛选条件。"
+            description="批量导入 Outlook、Gmail 或 IMAP 账号凭据后，这里会按未读与状态排好。也可以先调整当前筛选条件。"
+            action={
+              <LinkButton href="/mail/import" variant="secondary">
+                导入邮箱账号
+              </LinkButton>
+            }
           />
         ) : (
           <VirtualList
@@ -119,6 +128,7 @@ export function AccountList({
                 account={account}
                 active={account.id === activeID}
                 onSelect={onSelect}
+                onPrefetch={onPrefetch}
                 onEdit={onEdit}
                 check={checkResults?.[account.id]}
                 unreadFromCheck={unreadFromCheck}
@@ -168,10 +178,13 @@ export function AccountList({
   );
 }
 
-function AccountRow({
+// memo：任务事件 / 选中变化会让父级频繁重渲染，
+// 没变的行不该跟着重画（check 按账号引用比较，更新只换被更新的那一行）。
+const AccountRow = memo(function AccountRow({
   account,
   active,
   onSelect,
+  onPrefetch,
   onEdit,
   check,
   unreadFromCheck,
@@ -179,6 +192,8 @@ function AccountRow({
   account: MailAccount;
   active: boolean;
   onSelect: (account: MailAccount) => void;
+  // 悬停 / 聚焦账号行时预取邮件面板 chunk，点击时不用再等网络。
+  onPrefetch?: () => void;
   onEdit: (account: MailAccount) => void;
   check?: RecentItem;
   unreadFromCheck: boolean;
@@ -210,15 +225,25 @@ function AccountRow({
         onCheckedChange={() => toggle(account.id)}
         aria-label={`选择 ${account.email}`}
       />
-      <div className="flex min-w-0 items-center">
+      <div className="flex min-w-0 items-center gap-2.5">
+        {/* 首字母头像给每行一个视觉锚点，长列表扫读时比纯文字快；
+            中性底色，不引入第二套品牌色。 */}
+        <span
+          aria-hidden
+          className="flex size-7 shrink-0 items-center justify-center rounded-full bg-kumo-tint text-[11px] font-semibold text-kumo-strong uppercase"
+        >
+          {account.email.trim().charAt(0)}
+        </span>
         {/* 点邮箱名是「看这个邮箱的信」——这是本页最高频的动作，给它最大的点击区。
             改配置走右侧那个铅笔按钮，两者分开，否则想看信的人每次都先撞进编辑抽屉。
             再点一次收起，所以用 aria-expanded 而不是 aria-current 表达状态。 */}
         <button
           type="button"
-          className="truncate font-medium text-kumo-link hover:underline"
+          className="truncate font-medium text-kumo-strong hover:text-kumo-link hover:underline"
           aria-expanded={active}
           title={active ? "再点一次关闭收件箱" : `查看 ${account.email} 的邮件`}
+          onMouseEnter={onPrefetch}
+          onFocus={onPrefetch}
           onClick={() => onSelect(account)}
         >
           {account.email}
@@ -264,7 +289,7 @@ function AccountRow({
       />
     </div>
   );
-}
+});
 
 // 「正常」但检测判定失效的账号直接在状态列标出来：令牌列可能仍显示有效，
 // 那正是这类账号最容易被忽略的原因。原因挂在 title 上，不必点进详情。

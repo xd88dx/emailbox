@@ -153,12 +153,20 @@ export function MessageDetail({
   useEffect(() => {
     if (view.detail) return undefined;
     let ignore = false;
+    // 快速连点几封信时，取消前几封的上游取件，别让它们排在当前这封前面。
+    const controller = new AbortController();
     void (async () => {
       try {
-        const resp = await mailApi.message(tenantID, accountID, messageID, {
-          folder,
-          id_mode: idMode,
-        });
+        const resp = await mailApi.message(
+          tenantID,
+          accountID,
+          messageID,
+          {
+            folder,
+            id_mode: idMode,
+          },
+          controller.signal,
+        );
         if (ignore) return;
         rememberDetail(key, resp.data);
         setState((prev) =>
@@ -172,6 +180,7 @@ export function MessageDetail({
     })();
     return () => {
       ignore = true;
+      controller.abort();
     };
   }, [key, tenantID, accountID, messageID, idMode, folder, view.detail]);
 

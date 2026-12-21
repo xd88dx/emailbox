@@ -76,10 +76,28 @@ const client: AxiosInstance = axios.create({
   },
 });
 
+// isCanceledError 判断失败是不是「我们自己取消的」。
+// 快速切换筛选 / 账号时，过期请求会被 AbortController 取消，
+// 这类失败不是错误：不能弹「网络连接超时」，更不能清会话。
+export function isCanceledError(error: unknown): boolean {
+  return (
+    axios.isCancel(error) ||
+    (error instanceof Error && error.name === "AbortError") ||
+    (typeof error === "object" &&
+      error !== null &&
+      (error as { code?: string }).code === "ERR_CANCELED")
+  );
+}
+
 // 认证走 cookie，请求侧没有需要加工的东西，因此只装响应拦截器。
 client.interceptors.response.use(
   (response: AxiosResponse<ApiResponse>) => response,
   (error: AxiosError) => {
+    // 主动取消原样抛回，调用方靠 isCanceledError 识别后静默忽略。
+    // 在这里把它包装成「网络连接超时」的话，每次快速切换筛选都会闪一条假错误。
+    if (isCanceledError(error)) {
+      return Promise.reject(error);
+    }
     if (!error.response) {
       // 请求已发出但没有收到响应
       const message = error.request ? "网络连接超时，请检查网络" : "网络错误，请稍后重试";

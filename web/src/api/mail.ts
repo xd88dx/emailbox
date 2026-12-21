@@ -348,8 +348,8 @@ async function responseMessage(resp: Response): Promise<string> {
 }
 
 export const mailApi = {
-  groups: async (tenantID: TenantRef) =>
-    (await client.get<ApiResponse<MailGroupNode[]>>(`${base(tenantID)}/groups`)).data,
+  groups: async (tenantID: TenantRef, signal?: AbortSignal) =>
+    (await client.get<ApiResponse<MailGroupNode[]>>(`${base(tenantID)}/groups`, { signal })).data,
   // 明文代理需要 account:secret 权限——只在编辑表单打开时调一次。
   groupProxy: async (tenantID: TenantRef, groupID: string) =>
     (await client.get<ApiResponse<GroupProxy>>(`${base(tenantID)}/groups/${groupID}/proxy`)).data,
@@ -382,9 +382,13 @@ export const mailApi = {
   deleteGroup: async (tenantID: TenantRef, groupID: string) =>
     (await client.delete<ApiResponse<null>>(`${base(tenantID)}/groups/${groupID}`)).data,
 
-  accounts: async (tenantID: TenantRef, params: AccountFilterParams = {}) =>
-    (await client.get<ApiResponse<AccountListResponse>>(`${base(tenantID)}/accounts`, { params }))
-      .data,
+  accounts: async (tenantID: TenantRef, params: AccountFilterParams = {}, signal?: AbortSignal) =>
+    (
+      await client.get<ApiResponse<AccountListResponse>>(`${base(tenantID)}/accounts`, {
+        params,
+        signal,
+      })
+    ).data,
   account: async (tenantID: TenantRef, accountID: string) =>
     (await client.get<ApiResponse<MailAccount>>(`${base(tenantID)}/accounts/${accountID}`)).data,
   createAccount: async (tenantID: TenantRef, data: Record<string, unknown>) =>
@@ -451,10 +455,12 @@ export const mailApi = {
     tenantID: TenantRef,
     accountID: string,
     params: { folder: MailFolder; skip?: number; top?: number; refresh?: boolean },
+    signal?: AbortSignal,
   ) =>
     (
       await client.get<ApiResponse<MessageListResponse>>(messageBase(tenantID, accountID), {
         params,
+        signal,
         timeout: MESSAGE_TIMEOUT,
       })
     ).data,
@@ -463,11 +469,12 @@ export const mailApi = {
     accountID: string,
     messageID: string,
     params: { folder: MailFolder; id_mode: IDMode },
+    signal?: AbortSignal,
   ) =>
     (
       await client.get<ApiResponse<MessageDetail>>(
         `${messageBase(tenantID, accountID)}/${encodeURIComponent(messageID)}`,
-        { params, timeout: MESSAGE_TIMEOUT },
+        { params, signal, timeout: MESSAGE_TIMEOUT },
       )
     ).data,
   // 附件走浏览器直接下载而不是 XHR：后端已经带了 Content-Disposition，

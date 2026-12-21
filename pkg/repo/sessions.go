@@ -24,6 +24,18 @@ func (s *Store) GetSession(ctx context.Context, hash string) (*model.Session, er
 	v, e := s.postgres.GetSessionByTokenHash(ctx, hash)
 	return &model.Session{ID: v.ID, UserID: v.UserID, TokenHash: v.TokenHash, ActiveTenantID: stringPtr(v.ActiveTenantID), ExpiresAt: v.ExpiresAt, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt}, normalize(e)
 }
+
+// GetActiveSession 返回未过期且所属用户仍为 active 的会话，一条 JOIN 完成。
+// 认证中间件每个请求都走这里：此前是 session、user、tenants 三条查询，
+// 其中 tenants 列表中间件根本不用，白白占着 SQLite 的单连接排队。
+func (s *Store) GetActiveSession(ctx context.Context, hash string) (*model.Session, error) {
+	if s.driver == "sqlite" {
+		v, e := s.sqlite.GetActiveSessionByTokenHash(ctx, hash)
+		return &model.Session{ID: v.ID, UserID: v.UserID, TokenHash: v.TokenHash, ActiveTenantID: stringPtr(v.ActiveTenantID), ExpiresAt: v.ExpiresAt, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt}, normalize(e)
+	}
+	v, e := s.postgres.GetActiveSessionByTokenHash(ctx, hash)
+	return &model.Session{ID: v.ID, UserID: v.UserID, TokenHash: v.TokenHash, ActiveTenantID: stringPtr(v.ActiveTenantID), ExpiresAt: v.ExpiresAt, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt}, normalize(e)
+}
 func (s *Store) DeleteSession(ctx context.Context, id string) error {
 	if s.driver == "sqlite" {
 		_, e := s.sqlite.DeleteSession(ctx, id)

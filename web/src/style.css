@@ -168,7 +168,7 @@
      Tailwind 的 tracking-* 是固定值，跟不上字号变化，所以按档写死成三个类。
      line-height 也随字号收紧（1.05~1.15）——大字排版留默认行高会显得散。 */
   .display-xl {
-    font-size: clamp(2.5rem, 6vw, 5rem);
+    font-size: clamp(2.25rem, 4.5vw, 3.75rem);
     font-weight: 600;
     line-height: 1.05;
     letter-spacing: -0.04em;
@@ -184,6 +184,15 @@
     font-weight: 600;
     line-height: 1.15;
     letter-spacing: -0.025em;
+  }
+  /* 应用页标题档：display-md 的 40px 放在侧边栏布局里过重，
+     每个页面顶部都压一块大字，内容被往下推。28px 仍有层级，
+     与正文的比例更接近工具型产品。 */
+  .display-sm {
+    font-size: 1.75rem;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
   }
   /* eyebrow 是给区块起头的小标签：小字号、中等字重、**正**字距。
      它和上面几个反着来——字越小越要放开字距，否则挤成一团。 */

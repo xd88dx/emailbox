@@ -7,6 +7,7 @@
 package server
 
 import (
+	"compress/gzip"
 	"context"
 	"errors"
 	"log/slog"
@@ -242,7 +243,11 @@ func newEcho(svc *services, s *Server) *echo.Echo {
 	}
 	// RequestID 让访问日志和处理器里的错误日志能通过同一个 id 关联起来。
 	e.Use(middleware.RequestID())
-	e.Use(middleware.RequestLoggerWithConfig(middleware.RequestLoggerConfig{LogStatus: true, LogURI: true, LogMethod: true, LogLatency: true, LogRequestID: true, HandleError: true, LogValuesFunc: func(_ *echo.Context, v middleware.RequestLoggerValues) error {
+	// 静态资源不进访问日志：一次首访几十个 chunk，日志量是 API 的几十倍，
+	// 排查问题时只会把真正的请求淹掉。资源 404 仍会由前端白屏暴露。
+	e.Use(middleware.RequestLoggerWithConfig(middleware.RequestLoggerConfig{Skipper: func(c *echo.Context) bool {
+		return strings.HasPrefix(c.Request().URL.Path, "/assets/")
+	}, LogStatus: true, LogURI: true, LogMethod: true, LogLatency: true, LogRequestID: true, HandleError: true, LogValuesFunc: func(_ *echo.Context, v middleware.RequestLoggerValues) error {
 		slog.Info("request", "method", v.Method, "uri", sanitizedLogURI(v.URI), "status", v.Status, "latency_ms", v.Latency.Milliseconds(), "request_id", v.RequestID)
 		return nil
 	}}))
@@ -250,8 +255,16 @@ func newEcho(svc *services, s *Server) *echo.Echo {
 	e.Use(api.GlobalBodyLimit())
 	// Gzip 会缓冲响应，套在 SSE 上会让任务进度攒够一批才下发，
 	// 表现为「进度条一直不动」。流式接口必须跳过。
+	// /assets 跳过是因为静态层自己发预压缩字节（见 static.go），
+	// 中间件再压一遍既费 CPU，又会把 Content-Encoding 弄乱。
+	// API JSON 用 BestSpeed：默认级别为省几个百分点体积多烧数倍 CPU，
+	// 列表响应几十 KB 时延迟反而更高。静态资源走预压缩，不受这里影响。
 	e.Use(middleware.GzipWithConfig(middleware.GzipConfig{
-		Skipper: func(c *echo.Context) bool { return handler.IsSSEPath(c.Request().URL.Path) },
+		Level: gzip.BestSpeed,
+		Skipper: func(c *echo.Context) bool {
+			urlPath := c.Request().URL.Path
+			return handler.IsSSEPath(urlPath) || strings.HasPrefix(urlPath, "/assets/")
+		},
 	}))
 	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{AllowOrigins: configs.AppConfig.Server.CORSOrigins, AllowMethods: []string{http.MethodGet, http.MethodPost, http.MethodPatch, http.MethodDelete, http.MethodOptions}, AllowHeaders: []string{echo.HeaderOrigin, echo.HeaderContentType, echo.HeaderAccept}, AllowCredentials: true}))
 	api.SetupRoutes(e, svc.handlers, svc.authMW, svc.tenantMW, svc.platformMW)

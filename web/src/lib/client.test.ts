@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CODE_UPSTREAM_MAIL_ERR, shouldClearSession } from "./client";
+import { CODE_UPSTREAM_MAIL_ERR, isCanceledError, shouldClearSession } from "./client";
 
 // 这条边界真的出过事：托管邮箱的 token 失效时后端回 401 + code 1005，
 // 拦截器不加区分就会把**用户本人**登出。
@@ -17,5 +17,21 @@ describe("shouldClearSession", () => {
     for (const status of [200, 403, 409, 429, 502]) {
       expect(shouldClearSession(status)).toBe(false);
     }
+  });
+});
+
+// 快速切换筛选时过期请求被主动取消，这类失败不能被当成网络错误展示。
+describe("isCanceledError", () => {
+  it("识别 AbortController 取消与 axios 取消码", () => {
+    const abort = new Error("canceled");
+    abort.name = "AbortError";
+    expect(isCanceledError(abort)).toBe(true);
+    expect(isCanceledError({ code: "ERR_CANCELED" })).toBe(true);
+  });
+
+  it("普通错误不算取消", () => {
+    expect(isCanceledError(new Error("boom"))).toBe(false);
+    expect(isCanceledError(null)).toBe(false);
+    expect(isCanceledError("ERR_CANCELED")).toBe(false);
   });
 });

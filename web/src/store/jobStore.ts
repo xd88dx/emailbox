@@ -68,24 +68,212 @@ const closeSource = () => {
   source = null;
 };
 
-export const useJobStore = create<JobState>((set, get) => ({
-  jobID: null,
-  jobType: null,
-  status: null,
-  progress: emptyProgress,
-  recent: [],
-  byAccount: {},
-  summary: "",
-  lastEventID: 0,
-  error: "",
+// 事件批处理：批量任务会以每秒几十上百条的速度推 item / progress 事件。
+// 此前每条事件都 set 一次 state（remember 还要再 set 一次 lastEventID），
+// 且 byAccount 每条都要整表拷贝——5000 个账号就是 5000 次全表拷贝 +
+// 10000 次整页重渲染，任务一跑界面就卡。改成先攒进队列，
+// 每 100ms 合并刷一次：进度条和绿/红点 100ms 的延迟肉眼无感，
+// 重渲染次数却降到原来的百分之一量级。finished 不等，直接刷。
+const FLUSH_INTERVAL_MS = 100;
 
-  watch: (tenant, jobID, jobType) => {
-    // 切到另一个任务时先把旧连接关掉，否则两个流的事件会混在一起。
-    if (get().jobID !== jobID) {
+interface PendingEvents {
+  items: RecentItem[];
+  progress: JobProgress | null;
+  status: JobStatus | null;
+}
+
+let pending: PendingEvents = { items: [], progress: null, status: null };
+let flushTimer: number | null = null;
+// lastSeq 是断线重连的续看位置的真源。放在模块变量里而不是只靠 state：
+// state 里的 lastEventID 要等下一次 flush 才更新，期间断线重连会
+// 从旧位置重放一批事件。state 里保留一份是给界面 / 调试看的镜像。
+let lastSeq = 0;
+
+const clearPending = () => {
+  pending = { items: [], progress: null, status: null };
+  if (flushTimer !== null) {
+    window.clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+};
+
+export const useJobStore = create<JobState>((set, get) => {
+  // flushPending 把攒下的事件一次性合并进 state。
+  // extra 是 finished 这类必须同帧生效的字段，和队列在同一次 set 里落下，
+  // 界面不会先看到「已完成」再看到最后一批结果（或反过来）。
+  const flushPending = (extra?: Partial<JobState>) => {
+    if (flushTimer !== null) {
+      window.clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+    const batch = pending;
+    pending = { items: [], progress: null, status: null };
+    if (batch.items.length === 0 && !batch.progress && !batch.status && !extra) {
+      if (lastSeq !== get().lastEventID) set({ lastEventID: lastSeq });
+      return;
+    }
+    set((state) => {
+      let { recent, byAccount } = state;
+      if (batch.items.length > 0) {
+        // 整批只拷贝一次 byAccount，而不是每条事件拷一次。
+        byAccount = { ...state.byAccount };
+        for (const item of batch.items) byAccount[item.accountID] = item;
+        recent = [...batch.items].reverse().concat(state.recent).slice(0, MAX_RECENT);
+      }
+      return {
+        recent,
+        byAccount,
+        ...(batch.progress ? { progress: batch.progress } : {}),
+        ...(batch.status ? { status: batch.status } : {}),
+        lastEventID: lastSeq,
+        ...extra,
+      };
+    });
+  };
+
+  const scheduleFlush = () => {
+    if (flushTimer !== null) return;
+    flushTimer = window.setTimeout(() => flushPending(), FLUSH_INTERVAL_MS);
+  };
+
+  return {
+    jobID: null,
+    jobType: null,
+    status: null,
+    progress: emptyProgress,
+    recent: [],
+    byAccount: {},
+    summary: "",
+    lastEventID: 0,
+    error: "",
+
+    watch: (tenant, jobID, jobType) => {
+      // 切到另一个任务时先把旧连接关掉，否则两个流的事件会混在一起。
+      // 旧任务攒下还没刷的事件一并丢弃，不能串到新任务的列表里。
+      if (get().jobID !== jobID) {
+        closeSource();
+        clearPending();
+        lastSeq = 0;
+        set({
+          jobID,
+          jobType: jobType ?? null,
+          status: null,
+          progress: emptyProgress,
+          recent: [],
+          byAccount: {},
+          summary: "",
+          lastEventID: 0,
+          error: "",
+        });
+      }
+      if (source) return;
+
+      const connect = () => {
+        const url = jobApi.streamURL(tenant, jobID, lastSeq || undefined);
+        // withCredentials 让 EventSource 带上会话 Cookie；
+        // 少了它，跨域部署时这个流会直接 401。
+        source = new EventSource(url, { withCredentials: true });
+
+        const remember = (event: MessageEvent) => {
+          const seq = Number(event.lastEventId);
+          if (Number.isFinite(seq) && seq > 0) lastSeq = seq;
+        };
+
+        source.addEventListener("started", (event) => {
+          remember(event as MessageEvent);
+          pending.status = "running";
+          scheduleFlush();
+        });
+
+        source.addEventListener("progress", (event) => {
+          const message = event as MessageEvent;
+          remember(message);
+          const payload = JSON.parse(message.data) as ProgressPayload;
+          pending.status = "running";
+          // progress 只保留最新一份，中间值没人看。
+          pending.progress = {
+            total: payload.total,
+            success: payload.success,
+            failed: payload.failed,
+            done: payload.done,
+            current: payload.current,
+          };
+          scheduleFlush();
+        });
+
+        source.addEventListener("item", (event) => {
+          const message = event as MessageEvent;
+          remember(message);
+          const payload = JSON.parse(message.data) as ItemPayload;
+          pending.items.push({
+            accountID: payload.account_id,
+            email: payload.email,
+            status: payload.status,
+            errorKind: payload.error_kind,
+            error: payload.error,
+            unread: payload.unread,
+          });
+          scheduleFlush();
+        });
+
+        source.addEventListener("finished", (event) => {
+          const message = event as MessageEvent;
+          remember(message);
+          const payload = JSON.parse(message.data) as FinishedPayload;
+          // 结束事件立即刷：最后一批 item 和终态同帧落下，
+          // 依赖 status 变化重取统计的 effect 也不会多等 100ms。
+          flushPending({
+            status: payload.status,
+            summary: payload.error_summary,
+            progress: {
+              total: payload.total,
+              success: payload.success,
+              failed: payload.failed,
+              done: payload.success + payload.failed + payload.skipped,
+              current: "",
+            },
+          });
+          // 任务结束就断开：留着连接只会让服务端一直发心跳帧。
+          closeSource();
+        });
+
+        source.onerror = () => {
+          // EventSource 自己会重连，且会带上 Last-Event-ID。这里只在任务已经
+          // 结束时收手——否则一个已经终结的任务会让浏览器无限重连下去。
+          const status = get().status;
+          if (status && isTerminal(status)) closeSource();
+        };
+      };
+
+      connect();
+    },
+
+    stopWatching: () => {
+      // 停看之前把攒下的事件刷出去，界面停在最新状态而不是 100ms 前。
+      flushPending();
       closeSource();
+    },
+
+    clearUnread: (accountID) => {
+      // 还没刷出去的 item 里也可能带着这个账号的未读快照，
+      // 一并清掉，否则 100ms 后 flush 会把刚清掉的数字盖回来。
+      for (const item of pending.items) {
+        if (item.accountID === accountID) item.unread = undefined;
+      }
+      set((state) => {
+        const item = state.byAccount[accountID];
+        if (!item || item.unread === undefined) return state;
+        return { byAccount: { ...state.byAccount, [accountID]: { ...item, unread: undefined } } };
+      });
+    },
+
+    reset: () => {
+      closeSource();
+      clearPending();
+      lastSeq = 0;
       set({
-        jobID,
-        jobType: jobType ?? null,
+        jobID: null,
+        jobType: null,
         status: null,
         progress: emptyProgress,
         recent: [],
@@ -94,112 +282,6 @@ export const useJobStore = create<JobState>((set, get) => ({
         lastEventID: 0,
         error: "",
       });
-    }
-    if (source) return;
-
-    const connect = () => {
-      const url = jobApi.streamURL(tenant, jobID, get().lastEventID || undefined);
-      // withCredentials 让 EventSource 带上会话 Cookie；
-      // 少了它，跨域部署时这个流会直接 401。
-      source = new EventSource(url, { withCredentials: true });
-
-      const remember = (event: MessageEvent) => {
-        const seq = Number(event.lastEventId);
-        if (Number.isFinite(seq) && seq > 0) set({ lastEventID: seq });
-      };
-
-      source.addEventListener("started", (event) => {
-        remember(event as MessageEvent);
-        set({ status: "running" });
-      });
-
-      source.addEventListener("progress", (event) => {
-        const message = event as MessageEvent;
-        remember(message);
-        const payload = JSON.parse(message.data) as ProgressPayload;
-        set({
-          status: "running",
-          progress: {
-            total: payload.total,
-            success: payload.success,
-            failed: payload.failed,
-            done: payload.done,
-            current: payload.current,
-          },
-        });
-      });
-
-      source.addEventListener("item", (event) => {
-        const message = event as MessageEvent;
-        remember(message);
-        const payload = JSON.parse(message.data) as ItemPayload;
-        set((state) => {
-          const item: RecentItem = {
-            accountID: payload.account_id,
-            email: payload.email,
-            status: payload.status,
-            errorKind: payload.error_kind,
-            error: payload.error,
-            unread: payload.unread,
-          };
-          return {
-            recent: [item, ...state.recent].slice(0, MAX_RECENT),
-            byAccount: { ...state.byAccount, [payload.account_id]: item },
-          };
-        });
-      });
-
-      source.addEventListener("finished", (event) => {
-        const message = event as MessageEvent;
-        remember(message);
-        const payload = JSON.parse(message.data) as FinishedPayload;
-        set({
-          status: payload.status,
-          summary: payload.error_summary,
-          progress: {
-            total: payload.total,
-            success: payload.success,
-            failed: payload.failed,
-            done: payload.success + payload.failed + payload.skipped,
-            current: "",
-          },
-        });
-        // 任务结束就断开：留着连接只会让服务端一直发心跳帧。
-        closeSource();
-      });
-
-      source.onerror = () => {
-        // EventSource 自己会重连，且会带上 Last-Event-ID。这里只在任务已经
-        // 结束时收手——否则一个已经终结的任务会让浏览器无限重连下去。
-        const status = get().status;
-        if (status && isTerminal(status)) closeSource();
-      };
-    };
-
-    connect();
-  },
-
-  stopWatching: () => closeSource(),
-
-  clearUnread: (accountID) =>
-    set((state) => {
-      const item = state.byAccount[accountID];
-      if (!item || item.unread === undefined) return state;
-      return { byAccount: { ...state.byAccount, [accountID]: { ...item, unread: undefined } } };
-    }),
-
-  reset: () => {
-    closeSource();
-    set({
-      jobID: null,
-      jobType: null,
-      status: null,
-      progress: emptyProgress,
-      recent: [],
-      byAccount: {},
-      summary: "",
-      lastEventID: 0,
-      error: "",
-    });
-  },
-}));
+    },
+  };
+});

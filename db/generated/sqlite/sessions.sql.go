@@ -73,6 +73,29 @@ func (q *Queries) DeleteSessionsByUserID(ctx context.Context, userID string) err
 	return err
 }
 
+const getActiveSessionByTokenHash = `-- name: GetActiveSessionByTokenHash :one
+SELECT sessions.id, sessions.user_id, sessions.token_hash, sessions.active_tenant_id, sessions.expires_at, sessions.created_at, sessions.updated_at FROM sessions
+JOIN users ON users.id = sessions.user_id
+WHERE sessions.token_hash = ? AND sessions.expires_at > CURRENT_TIMESTAMP
+  AND users.status = 'active'
+LIMIT 1
+`
+
+func (q *Queries) GetActiveSessionByTokenHash(ctx context.Context, tokenHash string) (Session, error) {
+	row := q.db.QueryRowContext(ctx, getActiveSessionByTokenHash, tokenHash)
+	var i Session
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.TokenHash,
+		&i.ActiveTenantID,
+		&i.ExpiresAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getSessionByTokenHash = `-- name: GetSessionByTokenHash :one
 SELECT id, user_id, token_hash, active_tenant_id, expires_at, created_at, updated_at FROM sessions WHERE token_hash = ? AND expires_at > CURRENT_TIMESTAMP LIMIT 1
 `

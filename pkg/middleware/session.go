@@ -41,7 +41,7 @@ func NewAuthMiddleware(a *service.AuthService, k *service.APIKeyService) *AuthMi
 func (m *AuthMiddleware) Require(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		if cookie, e := c.Cookie(SessionCookie); e == nil && cookie.Value != "" {
-			_, session, e := m.auth.Session(c.Request().Context(), cookie.Value)
+			session, e := m.auth.Authenticate(c.Request().Context(), cookie.Value)
 			if e != nil {
 				return echo.NewHTTPError(http.StatusUnauthorized, "Session已失效")
 			}

@@ -41,7 +41,14 @@ export default function LoginPage() {
           onChange={(event) => setPassword(event.target.value)}
           required
         />
-        {error && <p className="text-sm text-kumo-danger">{error}</p>}
+        {error && (
+          <p
+            role="alert"
+            className="rounded-lg border border-kumo-line bg-kumo-canvas px-3 py-2 text-sm text-kumo-danger"
+          >
+            {error}
+          </p>
+        )}
         <SubmitButton pending={pending} label="登录" pendingLabel="登录中…" />
         <p className="pt-2 text-center text-sm text-kumo-subtle">
           还没有账号？{" "}
@@ -94,11 +101,13 @@ export function AuthCard({
   return (
     <div className="grid flex-1 place-items-center bg-kumo-canvas px-5 py-16">
       <div className="w-full max-w-[400px]">
-        <div className="mb-8 text-center">
-          <h1 className="display-md text-kumo-strong">{title}</h1>
+        <div className="mb-6 text-center">
+          <h1 className="display-sm text-kumo-strong">{title}</h1>
           {description && <p className="mt-2 text-sm text-kumo-subtle">{description}</p>}
         </div>
-        <div className="rounded-lg border border-kumo-line bg-kumo-elevated p-6">{children}</div>
+        {/* 卡片用 base（白）而不是 elevated（灰）：灰底上再放白输入框，
+            整张卡看起来像没洗干净。层次靠 canvas 与 base 的落差 + hairline。 */}
+        <div className="rounded-xl border border-kumo-line bg-kumo-base p-6 sm:p-7">{children}</div>
       </div>
     </div>
   );

@@ -13,9 +13,14 @@ export function StatTile({ label, value, tone }: StatTileProps) {
         ? "text-kumo-danger"
         : "text-kumo-strong";
   return (
-    <div className="rounded-lg border border-kumo-line bg-kumo-base p-4">
-      <p className="text-xs tracking-wide text-kumo-subtle uppercase">{label}</p>
-      <p className={`mt-1 text-2xl font-semibold ${color}`}>{value}</p>
+    <div className="rounded-xl border border-kumo-line bg-kumo-base p-4">
+      <p className="flex items-center gap-1.5 text-xs tracking-wide text-kumo-subtle uppercase">
+        <span aria-hidden className={`size-1.5 rounded-full bg-current ${color}`} />
+        {label}
+      </p>
+      <p className={`mt-2 text-[28px] leading-none font-semibold tabular-nums ${color}`}>
+        {value.toLocaleString("zh-CN")}
+      </p>
     </div>
   );
 }

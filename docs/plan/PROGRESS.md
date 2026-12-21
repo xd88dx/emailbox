@@ -1431,3 +1431,96 @@ PostgreSQL 对照本地仍未跑(本机未起 Docker),交给 CI。
 - 首次进入页面不立即全量检查，等一个间隔；只有用户**手动打开开关**那一轮立即跑。
 - 测试：`TestAutoRefreshPreferencePersists`（偏好落库、关闭保留间隔、越界拒绝）、
   `useAutoRefresh` 的 5 条计时/让路/复位用例；tsc / eslint / prettier / vitest 通过。
+
+### 流畅度优化（2026-12-21）
+
+审计结论：卡顿主要不在后端单点，而在四处叠加——首屏单包、逐字搜索请求、
+批量任务事件逐条重渲染、过期请求不取消。逐项处理：
+
+- **页面级代码分割**：此前所有页面静态导入，单个 JS 约 1,049 kB（gzip 335 kB），
+  登录页也要下载整个工作台与 DOMPurify。改为每页一个 chunk
+  （加载器在 `web/src/router/loaders.ts`，侧边栏 / 顶栏悬停与聚焦时预取），
+  主包降到约 488 kB（gzip 159 kB）；邮件列表 / 正文 / 各弹窗再从工作台
+  chunk 里拆出，账号行悬停预取。Suspense 边界在 Layout，加载时外壳不动。
+- **搜索防抖**：账号筛选与管理员用户搜索此前逐字发请求、逐字重渲染整页。
+  输入落本地 draft，停顿 250ms 才提交（`useDebouncedValue`），清除立即生效。
+- **过期请求真取消**：账号 / 分组 / 统计 / 管理员用户 / 邮件列表 / 正文
+  全部接 AbortController。此前只靠 ignore 丢弃结果，请求在服务端
+  单连接 SQLite 与上游 IMAP 上照样排队，拖慢当前请求。
+  取消类失败在 axios 拦截器原样抛回，不包装成「网络连接超时」。
+- **任务事件批处理**：`jobStore` 此前每条 SSE item / progress 事件 set 两次
+  state（remember 还单独 set lastEventID），`byAccount` 逐条整表拷贝，
+  5000 个账号就是 5000 次拷贝加约 10000 次重渲染。改为攒 100ms 合并刷一次，
+  整批只拷贝一次 `byAccount`；finished 立即刷，最后一批结果与终态同帧落下。
+  续看位置 lastSeq 改放模块变量，state 里的 lastEventID 只是镜像。
+  工具栏 / 令牌页改逐字段订阅，不再整表订阅；账号行加 memo。
+- **SQLite**：DSN 增加 `journal_mode(WAL)`、`synchronous(NORMAL)`、
+  16 MiB 页缓存与 `temp_store(MEMORY)`。默认 rollback journal 下批量写回
+  逐事务 fsync 并阻塞读，列表请求在单连接后排队。断电可能丢最后几个事务
+  但不损坏库，凭据权威副本在上游服务商，此取舍成立。
+- **静态资源预压缩**：`/assets` 文本资源此前每个访客首访都要由 Gzip 中间件
+  现压几百 KB。改为只压一次（BestCompression）缓存字节反复发，带 ETag / 304；
+  Gzip 中间件跳过 `/assets/`，避免二次压缩。注意 `Accept-Encoding` 的
+  q 值必须解析数值，`q=0.8` 含子串 `q=0`，按子串判断会误拒。
+
+未动：CSS 仍约 177 kB（gzip 28 kB），`@source` 扫了整个 Kumo dist。
+收窄到实际用到的组件能再省一截，但 chunk 文件名带哈希、漏扫会静默丢样式，
+收益与风险不成比例，留待 Kumo 提供官方的按需样式方案再说。
+
+测试：新增 `useDebouncedValue`、`AccountFilterBar` 防抖、
+`jobStore` 事件批处理、`isCanceledError`、`TestSQLiteDSN*`、
+`TestServeAsset*` / `TestAcceptsGzip` 用例；前端 tsc / eslint / prettier /
+vitest（29 文件 141 条）通过，后端 `go test -race ./...` 除
+`pkg/mailer` 的 `TestDialTLSClassifiesDialFailure` 外通过——该用例在
+未改动的 HEAD 上同样失败（本机出口网关拦截了测试用的 192.0.2.1，
+错误分类被改写），与本次改动无关。
+
+### 界面与后端效率第二轮（2026-12-21）
+
+界面审计（本地起服务逐页截图）确认的问题：首页只有标题+一段话+两个按钮，
+宽屏右半与下半全空；应用页标题 40px 过重；登录卡灰底白框显脏；
+账号行邮箱名全是蓝色链接，长列表刺眼；空状态没有下一步动作；
+定价页加载只有一行字。处理：
+
+- 首页改左文案右工作台示意面板（example 域名，标注示意），下方三张能力卡；
+  `display-xl` 上限 80px→60px。
+- 新增 `display-sm`（28px）给应用页标题与登录标题；PageShell 页头加 hairline。
+- 登录/注册卡改白底（base）+ 圆角加大，错误提示进框并带 `role="alert"`。
+- 账号行加首字母头像，邮箱名改强色、悬停才变链接色；空状态图标进圆底，
+  账号空态直接给「导入邮箱账号」按钮。
+- 侧边栏当前项加左侧指示条；统计格加状态点与千分位；用量卡改白底；
+  定价页加载改骨架卡、额度行加对勾、卡片等高且按钮对齐底部。
+- 全程守既有视觉规则：Kumo 语义令牌、白底 secondary 按钮、无 shadow、
+  中性纯灰；暗色截图复核过。
+
+后端效率：
+
+- **认证中间件每请求 3 条查询 → 1 条**。此前 `AuthService.Session` 取
+  session + user + tenants 列表，中间件把租户列表直接丢掉。新增
+  `GetActiveSessionByTokenHash`（JOIN users 校验 active）与
+  `AuthService.Authenticate`，租户列表只在 `/auth/me` 取。
+- **账号列表排序索引**（迁移 000027，双引擎）：默认排序
+  「未读置顶 + 添加时间倒序 / 邮箱字母序」此前无索引可用，
+  每租户几万行时每次翻页全表扫 + 临时 B 树排序。表达式索引
+  `(tenant_id, (unread_count > 0) DESC, created_at DESC, id)`
+  与 email 版各一，`WHERE deleted_at IS NULL`。本地 3 万行合成数据实测
+  16.5ms → 0.11ms/页，EXPLAIN 确认走索引且无临时 B 树，
+  带可选筛选参数时同样命中。
+- **任务 item 三笔写合一事务**：明细结果 + 计数累加 + item 事件此前
+  三条独立提交，5000 账号 = 15000 次提交挤 SQLite 单连接。
+  合成一个事务，提交后才唤醒 SSE 订阅者。
+- **停止状态缓存 500ms**：此前每个 item 查一次库判停，改为多 worker
+  共享缓存，查库次数与 item 数无关。
+- 静态资源不进访问日志（首访几十个 chunk 淹没 API 日志）；
+  API JSON 的 Gzip 改 BestSpeed，默认级别为省几个百分点体积多烧数倍 CPU。
+
+审计后**没动**的两处，记录原因：① 账号列表 `SELECT *` 带凭据密文，
+但导出与任务收集复用同一分页查询且需要密文，收窄列要连带改导出
+取数路径，收益（少读每行约 1KB 密文）不抵风险，索引已解决主要开销；
+② SQLite 单连接是既有设计约束（嵌套事务防死锁），WAL 下多读连接
+要先排查所有「事务内调非事务句柄」的路径，留待单独一轮。
+
+测试：前端 tsc / eslint / prettier / vitest（29 文件 141 条）通过，
+改版前后逐页截图对比（含暗色首页）；后端 `pkg/job`、`pkg/server`、
+`configs`、`db/migrations`、auth 相关 service 用例、账号筛选/未读排序
+parity 用例通过；本地整包启动验证迁移 27 已应用、登录与列表正常。
