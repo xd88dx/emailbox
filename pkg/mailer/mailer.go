@@ -96,8 +96,8 @@ type Message struct {
 	IsRead         bool      `json:"is_read"`
 	HasAttachments bool      `json:"has_attachments"`
 	// IsAd 是广告/批量邮件判定（见 IsAdMail），列表打 AD 徽章用。
-	IsAd bool `json:"is_ad"`
-	BodyPreview    string    `json:"body_preview"`
+	IsAd        bool   `json:"is_ad"`
+	BodyPreview string `json:"body_preview"`
 }
 
 // AttachmentMeta 是附件的元信息，不含内容。
