@@ -243,15 +243,9 @@ ALLOW_PRIVATE_OUTBOUND=false
 
 ## IMAP TLS 兼容
 
-```env
-# 打开后 TLS1.2 套件 = 默认 ECDHE + 静态 RSA
-IMAP_TLS_LEGACY=false
-```
-
-部分服务商的 IMAP 只接受静态 RSA 或 DHE。静态 RSA 从 Go 1.22 起默认禁用,
-Go 1.27 又移除了 `tlsrsakex` 兼容开关(但实现仍在,显式配置套件即可启用),
-因此这类服务器在默认配置下会握手失败,报 `tls_handshake`。打开本开关后,
-TLS1.2 的套件列表会额外包含 `TLS_RSA_WITH_*` 四条,同时保留默认的 ECDHE 套件。
+部分服务商的 IMAP 只接受静态 RSA（如新浪 993）。静态 RSA 从 Go 1.22 起默认禁用，
+握手失败时程序会自动带旧式套件（默认 ECDHE + `TLS_RSA_WITH_*` 四条）重连一次，
+无需任何配置。Go 标准库没有 DHE 实现，只支持 DHE 的服务器仍然连不上。
 
 实测新浪邮箱 `993` 在 `TLS1.2 + AES128-GCM-SHA256`(静态 RSA)下可正常建连。
 

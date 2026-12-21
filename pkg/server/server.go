@@ -150,7 +150,6 @@ func buildServices(store *repo.Store, desktop bool) (*services, error) {
 	messageService := service.NewMessageService(store, cipher, quotaService, service.ChainOptions{
 		OAuthClientID: configs.AppConfig.OAuth.Microsoft.ClientID, OAuthClientSecret: configs.AppConfig.OAuth.Microsoft.ClientSecret,
 		GoogleOAuthClientID: configs.AppConfig.OAuth.Google.ClientID, GoogleOAuthClientSecret: configs.AppConfig.OAuth.Google.ClientSecret,
-		TLSLegacy: configs.AppConfig.Mailer.TLSLegacy,
 	})
 	translationService := service.NewTranslationService(messageService, quotaService, service.TranslationOptions{
 		LLMBaseURL:       configs.AppConfig.Translate.LLMBaseURL,

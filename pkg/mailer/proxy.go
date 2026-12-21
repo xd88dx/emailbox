@@ -339,23 +339,12 @@ func NewHTTPClient(proxyURL string, timeout time.Duration) (*http.Client, error)
 
 // DialTLS 通过给定 dialer 建立 TLS 连接，供 IMAP 使用。
 func DialTLS(ctx context.Context, dialer Dialer, host string, port int) (net.Conn, error) {
-	return DialTLSWith(ctx, dialer, host, port, TLSOptions{})
-}
-
-// TLSOptions 是 IMAP TLS 的兼容性选项。
-type TLSOptions struct {
-	// LegacyCiphers 显式启用静态 RSA 套件。
-	LegacyCiphers bool
-}
-
-// DialTLSWith 与 DialTLS 相同,但允许打开旧式套件。
-func DialTLSWith(ctx context.Context, dialer Dialer, host string, port int, opt TLSOptions) (net.Conn, error) {
-	conn, err := dialTLSOnce(ctx, dialer, host, port, opt.LegacyCiphers)
-	if err == nil || opt.LegacyCiphers || KindOf(err) != ErrKindTLSHandshake {
+	conn, err := dialTLSOnce(ctx, dialer, host, port, false)
+	if err == nil || KindOf(err) != ErrKindTLSHandshake {
 		return conn, err
 	}
 	// 只支持静态 RSA 的服务商（如新浪 imap.sina.com）默认套件握手必失败。
-	// 自动带旧式套件重连一次，免得每个部署都要记得开 IMAP_TLS_LEGACY；
+	// 自动带旧式套件重连一次；
 	// 现代服务器第一趟就成功，不受影响。
 	return dialTLSOnce(ctx, dialer, host, port, true)
 }

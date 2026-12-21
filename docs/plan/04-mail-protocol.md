@@ -587,7 +587,7 @@ const (
     ErrKindFolderUnavailable ErrKind = "folder_unavailable" // SELECT 失败
     ErrKindProviderError     ErrKind = "provider_error"     // 服务商故障或应用配置错误
     ErrKindCanceled          ErrKind = "canceled"           // 调用取消或整体超时
-    ErrKindTLSHandshake      ErrKind = "tls_handshake"      // TLS 协商失败（换代理无用，见 IMAP_TLS_LEGACY）
+    ErrKindTLSHandshake      ErrKind = "tls_handshake"      // TLS 协商失败（换代理无用；静态 RSA 已自动重连兜底）
 )
 
 type Error struct {
