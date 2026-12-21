@@ -5,14 +5,16 @@ import "strings"
 // IsAdMail 判断一封邮件是不是广告/批量营销邮件，供列表打 AD 徽章。
 //
 // 只认发件方自己声明的信号，不猜内容：
-//   - List-Unsubscribe：正规批量邮件必须带退订头，验证码/通知类一般没有，
-//     这是最可靠的一条，单独命中即算广告。
-//   - Precedence: bulk/list/junk：老式批量发送声明。
+//   - Precedence: bulk/junk：批量营销声明，单独命中即算广告。
+//   - List-Unsubscribe 且没有 List-Id：营销邮件带退订头但不是邮件列表；
+//     GitHub 这类通知邮件退订头与 List-Id 同时带（订阅的是某个仓库/话题），
+//     那是通知不是广告，不能只看退订头。
 //   - Outlook 的 inferenceClassification=other 只说明官方没把它当重点邮件，
-//     通知类也常在 other 里，单独命中不算；与 List-Id 同时出现才算。
+//     通知类也常在 other 里，不单独作为判定依据。
 //
-// 宁可漏标不可误标：徽章是给用户扫读用的，误标验证码邮件比漏标广告更糟。
-func IsAdMail(headers map[string]string, inferenceClassification string) bool {
+// 宁可漏标不可误标：徽章是给用户扫读用的，误标通知/验证码邮件比漏标广告更糟。
+// 第二个参数是 Outlook 官方分类，目前不参与判定，保留给以后放宽规则用。
+func IsAdMail(headers map[string]string, _ string) bool {
 	get := func(name string) string {
 		for k, v := range headers {
 			if strings.EqualFold(k, name) {
@@ -21,14 +23,11 @@ func IsAdMail(headers map[string]string, inferenceClassification string) bool {
 		}
 		return ""
 	}
-	if get("List-Unsubscribe") != "" {
-		return true
-	}
 	switch strings.ToLower(get("Precedence")) {
-	case "bulk", "list", "junk":
+	case "bulk", "junk":
 		return true
 	}
-	if strings.EqualFold(inferenceClassification, "other") && get("List-Id") != "" {
+	if get("List-Unsubscribe") != "" && get("List-Id") == "" {
 		return true
 	}
 	return false
