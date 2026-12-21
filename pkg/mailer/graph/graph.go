@@ -46,6 +46,9 @@ type Config struct {
 	// 持久化最新值，后续续期不再依赖旧值的剩余寿命；轮换不代表旧值立即失效。
 	// 允许为 nil（cmd/mailprobe 这类不落库的调用方）。
 	OnTokenRefresh func(email, refreshToken string)
+	// Cache 跨请求复用 access token 与连接池，由 service 层持有注入。
+	// 为 nil 时每次现换 token、新建连接（mailprobe 等一次性调用方）。
+	Cache *SessionCache
 	// sleep 供测试注入，避免真的等 Retry-After。
 	sleep func(context.Context, time.Duration) error
 }
@@ -104,6 +107,16 @@ func withSession[T any](
 	ctx context.Context, c *Client, cred mailer.Credential,
 	fn func(context.Context, *session) (T, error),
 ) (T, error) {
+	return withSessionMode(ctx, c, cred, false, fn)
+}
+
+// withSessionMode 是 withSession 的实现。forceFresh 时绕过 token 缓存现换：
+// 「刷新 Token」任务的全部意义就是验证 refresh_token 还能交换并拿到轮换值，
+// 命中缓存等于什么都没验证。
+func withSessionMode[T any](
+	ctx context.Context, c *Client, cred mailer.Credential, forceFresh bool,
+	fn func(context.Context, *session) (T, error),
+) (T, error) {
 	var zero T
 	candidates := mailer.ProxyCandidates(cred.Proxy, cred.Email)
 	attempts := make([]mailer.Attempt, 0, len(candidates))
@@ -117,7 +130,7 @@ func withSession[T any](
 		// 顺着候选链滑到直连的话，用户以为流量走着代理，实际是从服务器公网 IP 直连的，
 		// 而这恰恰是最容易触发服务商风控、也最难被发现的一种情况。
 		// 「配置正确但连不上」才走 failover——那是 ProxyCandidates 末尾留直连兜底的本意。
-		hc, err := mailer.NewHTTPClient(proxyURL, c.cfg.Timeout)
+		hc, err := c.cfg.Cache.httpClient(proxyURL, c.cfg.Timeout)
 		if err != nil {
 			attempts = append(attempts, mailer.Attempt{
 				Channel: mailer.ChannelGraph,
@@ -129,7 +142,7 @@ func withSession[T any](
 		}
 
 		result, err := func() (T, error) {
-			token, err := c.fetchToken(ctx, hc, cred)
+			token, err := c.fetchTokenMode(ctx, hc, cred, forceFresh)
 			if err != nil {
 				return zero, err
 			}
@@ -227,6 +240,9 @@ func (c *Client) doJSON(ctx context.Context, s *session, method, path string, bo
 				return newError(mailer.ErrKindCanceled, "请求已取消", resp.StatusCode, err)
 			}
 			continue
+		}
+		if resp.StatusCode == http.StatusUnauthorized {
+			c.cfg.Cache.dropToken(s.token)
 		}
 		return classifyAPIError(resp.StatusCode, raw)
 	}

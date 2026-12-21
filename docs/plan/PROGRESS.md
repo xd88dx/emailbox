@@ -1530,3 +1530,10 @@ parity 用例通过；本地整包启动验证迁移 27 已应用、登录与列
 - 用户反馈：删除偏好选「已读转移」，Outlook 邮件删除后直接消失、没进已删除。根因是 Graph 通道 move 模式用了 `DELETE /me/messages/{id}`，而 Graph 的 DELETE 跳过 Deleted Items 直接进 Recoverable Items，在 Outlook 与应用的已删除里都看不见；原注释「Graph 的 DELETE 是移入已删除」是错误假设。
 - 修正：move 改为标已读后 `POST /me/messages/{id}/move`（`destinationId=deleteditems`）；本来就在已删除里的信再删走 `permanentDelete`（清空语义，与 IMAP 一致）；purge 改为一轮 `permanentDelete`，不再两轮 DELETE。`batchOp` 改为传 `batchAction{method, suffix, body}`。
 - 新增/更新 Graph 测试断言子请求 URL 与请求体（move 目标、permanentDelete、无 DELETE 子请求）；`go vet ./pkg/mailer/...` 与 `go test ./pkg/mailer/graph/` 通过。
+
+## 2026-12-21 拉信速度：Graph token 与连接复用
+
+- 用户反馈拉信仍慢。排查发现 Graph 通道每次调用都用 refresh_token 现换 access token（完整 HTTPS 往返），且新建 HTTP 客户端导致 TLS/CONNECT 握手从零开始；folder=all 并行两文件夹时 token 还换两次。CDN 帮不上这段：慢在服务器→微软/代理的上游链路，API 响应是私有数据也不能 CDN 缓存。
+- 新增 `graph.SessionCache`（service 层持有注入，与 IMAP 会话池同一模式）：access token 按凭据哈希缓存至过期前 60 秒（只缓存带 Mail.ReadWrite 的，scope 降级的只读 token 不缓存以免写操作拿只读权限；Graph 返回 401 时清缓存）；HTTP 客户端按代理复用连接池。`RefreshToken` 绕过缓存现换，保持其验证/轮换语义。
+- Graph 详情改为正文+附件列表一个 `$batch` 往返（此前串行两请求），`$batch` 不可用时回退串行，附件失败不拦正文。
+- 新增 token 缓存与详情单往返测试；`go vet` 与 graph/service 测试通过。

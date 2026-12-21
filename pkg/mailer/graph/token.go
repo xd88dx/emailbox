@@ -67,8 +67,10 @@ type tokenResponse struct {
 	Scope        string `json:"scope"`
 }
 
-// fetchToken 用 refresh_token 换 access token，必要时逐级降级 scope。
-func (c *Client) fetchToken(ctx context.Context, hc *http.Client, cred mailer.Credential) (string, error) {
+// fetchTokenMode 优先复用缓存里未过期的 access token，forceFresh 时现换。
+func (c *Client) fetchTokenMode(
+	ctx context.Context, hc *http.Client, cred mailer.Credential, forceFresh bool,
+) (string, error) {
 	clientID := strings.TrimSpace(cred.ClientID)
 	if clientID == "" {
 		clientID = mailer.DefaultOAuthClientID
@@ -76,6 +78,18 @@ func (c *Client) fetchToken(ctx context.Context, hc *http.Client, cred mailer.Cr
 	if strings.TrimSpace(cred.RefreshToken) == "" {
 		return "", newError(mailer.ErrKindAuthFailed, "账号缺少 refresh_token，需要重新授权", 0, nil)
 	}
+	if !forceFresh {
+		if token, ok := c.cfg.Cache.getToken(clientID, cred.RefreshToken); ok {
+			return token, nil
+		}
+	}
+	return c.fetchToken(ctx, hc, cred, clientID)
+}
+
+// fetchToken 用 refresh_token 换 access token，必要时逐级降级 scope。
+func (c *Client) fetchToken(
+	ctx context.Context, hc *http.Client, cred mailer.Credential, clientID string,
+) (string, error) {
 
 	var lastErr error
 	for _, scope := range scopeCandidates() {
@@ -84,7 +98,7 @@ func (c *Client) fetchToken(ctx context.Context, hc *http.Client, cred mailer.Cr
 			return "", err
 		}
 		if status >= 200 && status < 300 {
-			return c.acceptToken(cred, status, body)
+			return c.acceptToken(cred, clientID, scope, status, body)
 		}
 
 		kind, message := mailer.ClassifyOAuthError(status, string(body))
@@ -104,7 +118,9 @@ func (c *Client) fetchToken(ctx context.Context, hc *http.Client, cred mailer.Cr
 }
 
 // acceptToken 解析成功响应，并在 refresh_token 被轮换时通知上层。
-func (c *Client) acceptToken(cred mailer.Credential, status int, body []byte) (string, error) {
+func (c *Client) acceptToken(
+	cred mailer.Credential, clientID, scope string, status int, body []byte,
+) (string, error) {
 	var parsed tokenResponse
 	if err := json.Unmarshal(body, &parsed); err != nil {
 		return "", newError(mailer.ErrKindProviderError, "解析令牌响应失败", status, err)
@@ -118,6 +134,12 @@ func (c *Client) acceptToken(cred mailer.Credential, status int, body []byte) (s
 	if rotated && c.cfg.OnTokenRefresh != nil {
 		c.cfg.OnTokenRefresh(cred.Email, parsed.RefreshToken)
 	}
+	// scope 以响应为准（微软可能只给了子集），响应没带时用请求的那套。
+	granted := parsed.Scope
+	if granted == "" {
+		granted = scope
+	}
+	c.cfg.Cache.putToken(clientID, cred.RefreshToken, granted, parsed.AccessToken, parsed.ExpiresIn)
 	return parsed.AccessToken, nil
 }
 
@@ -176,7 +198,7 @@ func (c *Client) postToken(
 // 与 Graph 拉信复用代理候选与 scope 降级逻辑（withSession + fetchToken），
 // 但交换成功只证明 token 端点接受了请求，不保证邮件业务端点也成功。
 func (c *Client) RefreshToken(ctx context.Context, cred mailer.Credential) error {
-	_, err := withSession(ctx, c, cred, func(context.Context, *session) (struct{}, error) {
+	_, err := withSessionMode(ctx, c, cred, true, func(context.Context, *session) (struct{}, error) {
 		// withSession 在调用这里之前已经成功取到了 token，
 		// 也就是说走到这一步刷新就算成功了，没有别的事要做。
 		return struct{}{}, nil

@@ -3,6 +3,7 @@ package graph
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"strings"
@@ -194,34 +195,98 @@ func (c *Client) Detail(
 		"/attachments?$select=" + url.QueryEscape("id,name,contentType,size,isInline")
 
 	return withSession(ctx, c, cred, func(ctx context.Context, s *session) (*mailer.Detail, error) {
-		var raw graphMessage
-		if err := c.doJSON(ctx, s, "GET", messagePath, nil, &raw); err != nil {
-			return nil, err
+		// 正文与附件列表用一个 $batch 往返取回：串行两请求时打开带附件的信
+		// 要付两遍网络延迟。$batch 不可用时回退串行，附件失败仍不拦正文。
+		if detail, err, ok := c.detailBatch(ctx, s, folder, messagePath, attachmentPath); ok {
+			return detail, err
 		}
-		detail := &mailer.Detail{
-			Message:  raw.toMessage(folder),
-			Body:     raw.Body.Content,
-			BodyType: strings.ToLower(raw.Body.ContentType),
-		}
-		if detail.BodyType == "" {
-			detail.BodyType = "text"
-		}
-		if !raw.HasAttachments {
-			return detail, nil
-		}
-		var payload struct {
-			Value []graphAttachment `json:"value"`
-		}
-		if err := c.doJSON(ctx, s, "GET", attachmentPath, nil, &payload); err != nil {
-			// 附件列表取不到不该让整封信打不开——正文才是用户要看的东西。
-			// 附件区会是空的，比一个「加载失败」的空白页有用得多。
-			return detail, nil
-		}
-		for _, a := range payload.Value {
-			detail.Attachments = append(detail.Attachments, a.toMeta())
-		}
-		return detail, nil
+		return c.detailSequential(ctx, s, folder, messagePath, attachmentPath)
 	})
+}
+
+// detailBatch 用 $batch 一次取正文 + 附件列表。ok=false 表示 $batch 本身
+// 不可用、应回退串行；ok=true 时 err 是正文请求的最终结果。
+func (c *Client) detailBatch(
+	ctx context.Context, s *session, folder mailer.Folder, messagePath, attachmentPath string,
+) (*mailer.Detail, error, bool) {
+	var payload batchResponse
+	err := c.doJSON(ctx, s, "POST", "/$batch", map[string]any{
+		"requests": []batchRequest{
+			{ID: "0", Method: "GET", URL: messagePath},
+			{ID: "1", Method: "GET", URL: attachmentPath},
+		},
+	}, &payload)
+	if err != nil {
+		if batchWorthFallback(err) {
+			return nil, nil, false
+		}
+		return nil, err, true
+	}
+	var raw graphMessage
+	var attachments []mailer.AttachmentMeta
+	for _, resp := range payload.Responses {
+		switch resp.ID {
+		case "0":
+			if resp.Status < 200 || resp.Status >= 300 {
+				return nil, classifyAPIError(resp.Status, resp.Body), true
+			}
+			if err := json.Unmarshal(resp.Body, &raw); err != nil {
+				return nil, newError(mailer.ErrKindProviderError, "解析 Graph 响应失败", resp.Status, err), true
+			}
+		case "1":
+			// 附件列表取不到不该让整封信打不开——正文才是用户要看的东西。
+			if resp.Status >= 200 && resp.Status < 300 {
+				var list struct {
+					Value []graphAttachment `json:"value"`
+				}
+				if err := json.Unmarshal(resp.Body, &list); err == nil {
+					for _, a := range list.Value {
+						attachments = append(attachments, a.toMeta())
+					}
+				}
+			}
+		}
+	}
+	detail := buildGraphDetail(raw, folder)
+	if raw.HasAttachments {
+		detail.Attachments = attachments
+	}
+	return detail, nil, true
+}
+
+func (c *Client) detailSequential(
+	ctx context.Context, s *session, folder mailer.Folder, messagePath, attachmentPath string,
+) (*mailer.Detail, error) {
+	var raw graphMessage
+	if err := c.doJSON(ctx, s, "GET", messagePath, nil, &raw); err != nil {
+		return nil, err
+	}
+	detail := buildGraphDetail(raw, folder)
+	if !raw.HasAttachments {
+		return detail, nil
+	}
+	var payload struct {
+		Value []graphAttachment `json:"value"`
+	}
+	if err := c.doJSON(ctx, s, "GET", attachmentPath, nil, &payload); err != nil {
+		return detail, nil
+	}
+	for _, a := range payload.Value {
+		detail.Attachments = append(detail.Attachments, a.toMeta())
+	}
+	return detail, nil
+}
+
+func buildGraphDetail(raw graphMessage, folder mailer.Folder) *mailer.Detail {
+	detail := &mailer.Detail{
+		Message:  raw.toMessage(folder),
+		Body:     raw.Body.Content,
+		BodyType: strings.ToLower(raw.Body.ContentType),
+	}
+	if detail.BodyType == "" {
+		detail.BodyType = "text"
+	}
+	return detail
 }
 
 // Attachment 实现 mailer.Client。idMode 对 Graph 无意义，仅为满足接口。

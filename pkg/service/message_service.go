@@ -11,6 +11,7 @@ import (
 
 	"emailbox/pkg/crypto"
 	"emailbox/pkg/mailer"
+	"emailbox/pkg/mailer/graph"
 	"emailbox/pkg/mailer/imapx"
 	"emailbox/pkg/model"
 	"emailbox/pkg/quota"
@@ -51,13 +52,17 @@ type MessageService struct {
 	// pool 跨请求复用已登录的 IMAP 会话。它按账号隔离,且只由本服务持有——
 	// 做成包级变量会让不同租户的连接混在一起,那是最不该发生的一类串号。
 	pool *imapx.SessionPool
+	// graphCache 跨请求复用 Graph access token 与连接池，与 IMAP 会话池同理：
+	// 只由本服务持有注入，协议层不设全局状态。
+	graphCache *graph.SessionCache
 }
 
 func NewMessageService(
 	store *repo.Store, cipher crypto.Cipher, q *quota.Service, opt ChainOptions,
 ) *MessageService {
 	s := &MessageService{store: store, cipher: cipher, quota: q, chainOptions: opt,
-		cache: make(map[string]messageCacheEntry), pool: imapx.NewSessionPool(imapx.PoolConfig{})}
+		cache: make(map[string]messageCacheEntry), pool: imapx.NewSessionPool(imapx.PoolConfig{}),
+		graphCache: graph.NewSessionCache()}
 	s.chainFor = defaultChainFactory(s, opt)
 	return s
 }

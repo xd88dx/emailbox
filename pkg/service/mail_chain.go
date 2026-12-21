@@ -60,6 +60,7 @@ func newMailChain(s *MessageService, account *model.MailAccount, opt ChainOption
 			Timeout:        opt.Timeout,
 			TokenURL:       opt.TokenURL,
 			OnTokenRefresh: onRotate,
+			Cache:          s.graphCache,
 		}),
 		mailer.ChannelIMAPNew: imapx.New(imapx.Config{
 			Channel:        mailer.ChannelIMAPNew,

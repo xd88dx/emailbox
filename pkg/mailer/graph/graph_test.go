@@ -405,18 +405,24 @@ func TestFolderMapping(t *testing.T) {
 }
 
 func TestDetailIncludesAttachmentsAndSurvivesAttachmentFailure(t *testing.T) {
-	message := `{"id":"AAA","subject":"s","hasAttachments":true,
-		"body":{"contentType":"HTML","content":"<p>hi</p>"}}`
+	message := `{"id":"AAA","subject":"s","hasAttachments":true,"body":{"contentType":"HTML","content":"<p>hi</p>"}}`
+	attachments := `{"value":[{"id":"att1","name":"a.pdf","contentType":"application/pdf","size":12,"isInline":false}]}`
 
-	t.Run("附件列表正常", func(t *testing.T) {
+	batchStub := func(attStatus int, attBody string) *stub {
 		s := newStub(t)
 		s.apiHandler = func(_, path string) (int, http.Header, string) {
-			if strings.Contains(path, "/attachments") {
-				return 200, jsonHeader(), `{"value":[{"id":"att1","name":"a.pdf",
-					"contentType":"application/pdf","size":12,"isInline":false}]}`
+			if path == "/$batch" {
+				return 200, jsonHeader(), `{"responses":[` +
+					`{"id":"0","status":200,"body":` + message + `},` +
+					`{"id":"1","status":` + fmt.Sprint(attStatus) + `,"body":` + attBody + `}]}`
 			}
-			return 200, jsonHeader(), message
+			return 405, jsonHeader(), `{"error":{"code":"MethodNotAllowed"}}`
 		}
+		return s
+	}
+
+	t.Run("附件列表正常且只有一个往返", func(t *testing.T) {
+		s := batchStub(200, attachments)
 		d, err := s.client(Config{}).Detail(context.Background(), testCred(), mailer.FolderInbox, "AAA", "")
 		if err != nil {
 			t.Fatal(err)
@@ -427,16 +433,13 @@ func TestDetailIncludesAttachmentsAndSurvivesAttachmentFailure(t *testing.T) {
 		if len(d.Attachments) != 1 || d.Attachments[0].Name != "a.pdf" {
 			t.Errorf("附件元信息错误：%+v", d.Attachments)
 		}
+		if len(s.calls()) != 1 {
+			t.Errorf("详情应当只有一个 $batch 往返，实际 %v", s.calls())
+		}
 	})
 
 	t.Run("附件列表取不到也要能打开正文", func(t *testing.T) {
-		s := newStub(t)
-		s.apiHandler = func(_, path string) (int, http.Header, string) {
-			if strings.Contains(path, "/attachments") {
-				return 500, jsonHeader(), `{"error":{"code":"boom"}}`
-			}
-			return 200, jsonHeader(), message
-		}
+		s := batchStub(500, `{"error":{"code":"boom"}}`)
 		d, err := s.client(Config{}).Detail(context.Background(), testCred(), mailer.FolderInbox, "AAA", "")
 		if err != nil {
 			t.Fatalf("附件失败不该让整封信打不开：%v", err)
@@ -446,20 +449,51 @@ func TestDetailIncludesAttachmentsAndSurvivesAttachmentFailure(t *testing.T) {
 		}
 	})
 
-	t.Run("没有附件时不多打一次请求", func(t *testing.T) {
+	t.Run("$batch 不可用时回退串行", func(t *testing.T) {
 		s := newStub(t)
-		s.apiHandler = func(string, string) (int, http.Header, string) {
-			return 200, jsonHeader(), `{"id":"AAA","hasAttachments":false,"body":{"contentType":"text","content":"hi"}}`
+		s.apiHandler = func(_, path string) (int, http.Header, string) {
+			if path == "/$batch" {
+				return 400, jsonHeader(), `{"error":{"code":"BadRequest","message":"batch not supported"}}`
+			}
+			if strings.Contains(path, "/attachments") {
+				return 200, jsonHeader(), attachments
+			}
+			return 200, jsonHeader(), message
 		}
-		if _, err := s.client(Config{}).Detail(context.Background(), testCred(), mailer.FolderInbox, "AAA", ""); err != nil {
+		d, err := s.client(Config{}).Detail(context.Background(), testCred(), mailer.FolderInbox, "AAA", "")
+		if err != nil {
 			t.Fatal(err)
 		}
-		for _, call := range s.calls() {
-			if strings.Contains(call, "/attachments") {
-				t.Errorf("hasAttachments=false 时不该请求附件列表：%s", call)
-			}
+		if len(d.Attachments) != 1 {
+			t.Errorf("回退串行后附件应当取到：%+v", d.Attachments)
 		}
 	})
+}
+
+// access token 缓存：第二次拉信不该再打 token 端点；
+// RefreshToken 必须绕过缓存现换（它的意义就是验证 refresh_token）。
+func TestAccessTokenCache(t *testing.T) {
+	s := newStub(t)
+	s.apiHandler = func(string, string) (int, http.Header, string) {
+		return 200, jsonHeader(), `{"value":[]}`
+	}
+	cache := NewSessionCache()
+	client := s.client(Config{Cache: cache})
+	for range 2 {
+		if _, err := client.List(context.Background(), testCred(),
+			mailer.ListOptions{Folder: mailer.FolderInbox}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(s.scopes()) != 1 {
+		t.Errorf("两次拉信打了 %d 次 token 端点，期望 1 次（第二次命中缓存）", len(s.scopes()))
+	}
+	if err := client.RefreshToken(context.Background(), testCred()); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.scopes()) != 2 {
+		t.Errorf("RefreshToken 应当绕过缓存现换，token 端点共 %d 次", len(s.scopes()))
+	}
 }
 
 func TestAttachmentDecodesContent(t *testing.T) {
@@ -987,17 +1021,19 @@ func TestChannelName(t *testing.T) {
 func TestMessageIDIsEscapedInURL(t *testing.T) {
 	s := newStub(t)
 	s.apiHandler = func(string, string) (int, http.Header, string) {
-		return 200, jsonHeader(), `{"id":"x","body":{"contentType":"text","content":""}}`
+		return 200, jsonHeader(), `{"responses":[{"id":"0","status":200,` +
+			`"body":{"id":"x","body":{"contentType":"text","content":""}}},` +
+			`{"id":"1","status":200,"body":{"value":[]}}]}`
 	}
 	if _, err := s.client(Config{}).Detail(
 		context.Background(), testCred(), mailer.FolderInbox, "a b/c+d", ""); err != nil {
 		t.Fatal(err)
 	}
-	call := s.calls()[0]
-	if strings.Contains(call, "a b/c+d") {
-		t.Fatalf("邮件 id 未转义：%s", call)
+	joined := strings.Join(s.bodies(), "\n")
+	if strings.Contains(joined, "a b/c+d") {
+		t.Fatalf("邮件 id 未转义：%s", joined)
 	}
-	if !strings.Contains(call, url.PathEscape("a b/c+d")) {
-		t.Fatalf("请求路径 = %s", call)
+	if !strings.Contains(joined, url.PathEscape("a b/c+d")) {
+		t.Fatalf("请求体 = %s", joined)
 	}
 }
