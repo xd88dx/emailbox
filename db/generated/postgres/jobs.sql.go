@@ -481,8 +481,9 @@ func (q *Queries) ListPendingJobItems(ctx context.Context, jobID string) ([]JobI
 
 const listStaleJobs = `-- name: ListStaleJobs :many
 SELECT id, tenant_id, type, trigger, status, created_by, total_count, success_count, failed_count, params, error_summary, started_at, finished_at, heartbeat_at, created_at FROM jobs
-WHERE status IN ('running', 'stopping')
-  AND (heartbeat_at IS NULL OR heartbeat_at < $1)
+WHERE (status IN ('running', 'stopping')
+  AND (heartbeat_at IS NULL OR heartbeat_at < $1))
+  OR (status = 'pending' AND created_at < $1)
 `
 
 // Zombie reaping on startup: a killed process leaves rows stuck in running.

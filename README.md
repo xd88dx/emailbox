@@ -3,10 +3,10 @@
   <h1>Emailbox</h1>
   <p><strong>导入 · 托管 · 统一收信</strong></p>
   <p>
-    <a href="https://github.com/MasterAlanLab/emailbox/releases"><img src="https://img.shields.io/github/v/release/MasterAlanLab/emailbox?display_name=tag&amp;style=flat-square&amp;logo=github&amp;logoColor=white&amp;label=Release&amp;color=E3A72F&amp;cacheSeconds=300" alt="最新版本"></a>
-    <a href="https://github.com/MasterAlanLab/emailbox/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/MasterAlanLab/emailbox/ci.yml?branch=main&amp;style=flat-square&amp;logo=githubactions&amp;logoColor=white&amp;label=CI" alt="CI 状态"></a>
-    <a href="https://github.com/users/MasterAlanLab/packages/container/package/emailbox"><img src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED?style=flat-square&amp;logo=docker&amp;logoColor=white" alt="Docker: amd64, arm64"></a>
-    <a href="https://github.com/MasterAlanLab/emailbox/releases"><img src="https://img.shields.io/badge/Desktop-macOS%20ARM64%20%7C%20Windows%20x64%20%7C%20Linux%20x64-17191D?style=flat-square" alt="桌面版: macOS ARM64, Windows x64, Linux x64"></a>
+    <a href="https://github.com/xd88dx/emailbox/releases"><img src="https://img.shields.io/github/v/release/xd88dx/emailbox?display_name=tag&amp;style=flat-square&amp;logo=github&amp;logoColor=white&amp;label=Release&amp;color=E3A72F&amp;cacheSeconds=300" alt="最新版本"></a>
+    <a href="https://github.com/xd88dx/emailbox/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/xd88dx/emailbox/ci.yml?branch=main&amp;style=flat-square&amp;logo=githubactions&amp;logoColor=white&amp;label=CI" alt="CI 状态"></a>
+    <a href="https://github.com/users/xd88dx/packages/container/package/emailbox"><img src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED?style=flat-square&amp;logo=docker&amp;logoColor=white" alt="Docker: amd64, arm64"></a>
+    <a href="https://github.com/xd88dx/emailbox/releases"><img src="https://img.shields.io/badge/Desktop-macOS%20ARM64%20%7C%20Windows%20x64%20%7C%20Linux%20x64-17191D?style=flat-square" alt="桌面版: macOS ARM64, Windows x64, Linux x64"></a>
   </p>
 </div>
 
@@ -43,7 +43,7 @@
 
 ### 桌面版
 
-从 [Releases](https://github.com/MasterAlanLab/emailbox/releases) 下载对应平台的发布包：
+从 [Releases](https://github.com/xd88dx/emailbox/releases) 下载对应平台的发布包：
 
 | 平台                  | 发布包                                  | 安装方式                                        |
 | :-------------------- | :-------------------------------------- | :---------------------------------------------- |
@@ -64,7 +64,7 @@
 ### Docker Compose
 
 ```bash
-git clone https://github.com/MasterAlanLab/emailbox.git
+git clone https://github.com/xd88dx/emailbox.git
 cd emailbox
 mkdir -p data
 docker compose up -d --build
@@ -72,24 +72,34 @@ docker compose up -d --build
 
 打开 <http://localhost:1323>。Linux 主机需要确保容器用户 uid 1000 对 `data` 目录有写入权限。
 
-生产环境的加密密钥、HTTPS Cookie、反向代理和 PostgreSQL 配置见 [Docker 部署](docs/docker.md) 与 [配置说明](docs/configuration.md)。
+compose 默认是开发模式（未设 `APP_ENV` / `ENCRYPTION_KEY`，凭据明文存储），只适合本机试用。
+对外提供服务前，把 `APP_ENV: "production"` 与 `ENCRYPTION_KEY` 加进 compose 的
+`environment`（宿主机上 `export` 不会透传进容器），其余 HTTPS Cookie、反向代理和
+PostgreSQL 配置见 [Docker 部署](docs/docker.md) 与 [配置说明](docs/configuration.md)。
 
 ### GHCR 镜像
 
-当前版本为 `v0.3.16`：
+镜像随 `main` 分支发布 `latest`，版本 tag 发布同名 tag（`ghcr.io/xd88dx/emailbox:v<版本>`，
+fork 后 owner 换成自己的）。生产模式与加密密钥直接写进启动命令——
+`APP_ENV=production` 下缺 `ENCRYPTION_KEY` 会启动失败，而不是带病运行：
 
 ```bash
-docker pull ghcr.io/masteralanlab/emailbox:v0.3.16
+docker pull ghcr.io/xd88dx/emailbox:latest
 mkdir -p data
+# 生成一次并妥善备份：密钥丢失或更换后，已存的邮箱凭据全部解不开
+export ENCRYPTION_KEY="$(openssl rand -base64 32)"
 docker run -d \
   --name emailbox \
   --restart unless-stopped \
+  -e APP_ENV=production \
+  -e ENCRYPTION_KEY \
   -p 1323:1323 \
   -v "$PWD/data:/app/data" \
-  ghcr.io/masteralanlab/emailbox:v0.3.16
+  ghcr.io/xd88dx/emailbox:latest
 ```
 
-生产部署至少需要设置 `APP_ENV=production` 和 `ENCRYPTION_KEY`。
+Linux 主机同样需要 `data` 目录对 uid 1000 可写。HTTPS 部署还需
+`-e COOKIE_SECURE=true`，其余见 [Docker 部署](docs/docker.md)。
 
 ## API 与 OAuth
 
@@ -99,12 +109,15 @@ Microsoft OAuth 默认使用参考项目的应用配置。重新授权时，如�
 
 ## 构建
 
-项目需要 Go 1.25+ 和 Bun 1.3.14：
+版本以仓库内三处实际值为准：`go.mod` 声明 Go 1.26.0（本地工具链不得低于此）、
+`web/package.json` 的 `packageManager` 为 `bun@1.3.14`（CI 按此安装），
+Dockerfile 构建阶段用 `golang:1.27-alpine` 与 `oven/bun:1.4.2-alpine`。
 
 ```bash
-git clone https://github.com/MasterAlanLab/emailbox.git
+git clone https://github.com/xd88dx/emailbox.git
 cd emailbox
 cp .env.example .env
+make tools     # 安装 golangci-lint 与 air（make lint / 热重载需要）
 make deps
 
 make dev       # 后端 :1323，前端 :5173

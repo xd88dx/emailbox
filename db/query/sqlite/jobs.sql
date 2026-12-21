@@ -56,8 +56,9 @@ SELECT status FROM jobs WHERE id = ? LIMIT 1;
 -- Zombie reaping on startup: a killed process leaves rows stuck in running.
 -- name: ListStaleJobs :many
 SELECT * FROM jobs
-WHERE status IN ('running', 'stopping')
-  AND (heartbeat_at IS NULL OR heartbeat_at < sqlc.arg(cutoff));
+WHERE (status IN ('running', 'stopping')
+  AND (heartbeat_at IS NULL OR heartbeat_at < sqlc.arg(cutoff)))
+  OR (status = 'pending' AND created_at < sqlc.arg(cutoff));
 
 -- name: MarkJobInterrupted :exec
 UPDATE jobs

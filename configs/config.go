@@ -189,6 +189,10 @@ func Init() error {
 	if err := loadDotEnv(".env"); err != nil {
 		return err
 	}
+	if env := getEnv("APP_ENV", "development"); env != "development" && env != AppEnvProduction {
+		// 写成 prod 之类拼写时静默当开发模式会让凭据明文落库，必须启动失败。
+		return fmt.Errorf("APP_ENV 只接受 development 或 production，当前为 %q", env)
+	}
 	origins, err := parseOrigins(getEnv("CORS_ALLOW_ORIGINS", "http://localhost:5173,http://localhost:3000"))
 	if err != nil {
 		return err

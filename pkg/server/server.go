@@ -252,6 +252,20 @@ func newEcho(svc *services, s *Server) *echo.Echo {
 		return nil
 	}}))
 	e.Use(middleware.Recover())
+	// 安全响应头与 API 禁缓存：邮件正文、API Key、导出文件等敏感响应
+	// 不能被浏览器/中间缓存留存；页面不允许被 iframe 嵌套点击劫持。
+	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c *echo.Context) error {
+			h := c.Response().Header()
+			h.Set("X-Content-Type-Options", "nosniff")
+			h.Set("X-Frame-Options", "DENY")
+			h.Set("Referrer-Policy", "no-referrer")
+			if strings.HasPrefix(c.Request().URL.Path, "/api/") {
+				h.Set("Cache-Control", "no-store")
+			}
+			return next(c)
+		}
+	})
 	e.Use(api.GlobalBodyLimit())
 	// Gzip 会缓冲响应，套在 SSE 上会让任务进度攒够一批才下发，
 	// 表现为「进度条一直不动」。流式接口必须跳过。
@@ -266,7 +280,7 @@ func newEcho(svc *services, s *Server) *echo.Echo {
 			return handler.IsSSEPath(urlPath) || strings.HasPrefix(urlPath, "/assets/")
 		},
 	}))
-	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{AllowOrigins: configs.AppConfig.Server.CORSOrigins, AllowMethods: []string{http.MethodGet, http.MethodPost, http.MethodPatch, http.MethodDelete, http.MethodOptions}, AllowHeaders: []string{echo.HeaderOrigin, echo.HeaderContentType, echo.HeaderAccept}, AllowCredentials: true}))
+	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{AllowOrigins: configs.AppConfig.Server.CORSOrigins, AllowMethods: []string{http.MethodGet, http.MethodPost, http.MethodPatch, http.MethodPut, http.MethodDelete, http.MethodOptions}, AllowHeaders: []string{echo.HeaderOrigin, echo.HeaderContentType, echo.HeaderAccept, echo.HeaderAuthorization}, AllowCredentials: true}))
 	api.SetupRoutes(e, svc.handlers, svc.authMW, svc.tenantMW, svc.platformMW)
 	// 自动登录入口只在桌面形态下存在：Web 部署挂上它等于开了一个
 	// 「猜中 nonce 就拿到会话」的额外面，而那里根本用不到它。

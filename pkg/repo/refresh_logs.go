@@ -114,7 +114,7 @@ func (s *Store) GroupRefreshFailures(ctx context.Context, tenantID string, since
 	out := map[string]int{}
 	if s.driver == "sqlite" {
 		rows, err := s.sqlite.GroupRefreshFailuresByKind(ctx, sqlitedb.GroupRefreshFailuresByKindParams{
-			TenantID: tenantID, CreatedAt: since,
+			TenantID: tenantID, CreatedAt: since.UTC(),
 		})
 		if err != nil {
 			return nil, err
@@ -125,7 +125,7 @@ func (s *Store) GroupRefreshFailures(ctx context.Context, tenantID string, since
 		return out, nil
 	}
 	rows, err := s.postgres.GroupRefreshFailuresByKind(ctx, postgresdb.GroupRefreshFailuresByKindParams{
-		TenantID: tenantID, CreatedAt: since,
+		TenantID: tenantID, CreatedAt: since.UTC(),
 	})
 	if err != nil {
 		return nil, err

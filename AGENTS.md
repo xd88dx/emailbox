@@ -30,7 +30,7 @@ QQ / 163 等），提供统一收信、令牌刷新、代理配置与批量运�
 
 ## 3. 技术栈
 
-**后端**：Go 1.25+、Echo v5、`database/sql` + sqlc（无 ORM）、`log/slog`、
+**后端**：Go 1.26+、Echo v5、`database/sql` + sqlc（无 ORM）、`log/slog`、
 SQLite（modernc 纯 Go 驱动）/ PostgreSQL 双引擎、bcrypt、AES-256-GCM、
 go-imap/v2（锁定 beta 版本，封装在 `pkg/mailer/imapx` 内不外泄类型）。
 
@@ -53,8 +53,11 @@ db/migrations/  两套同版本号的迁移（sqlite / postgres）
 db/query/       sqlc 命名 SQL，两个方言各一份
 db/generated/   sqlc 生成代码，不手改
 pkg/crypto/     AES-256-GCM 凭据加解密
+pkg/database/   数据库连接（SQLite / PostgreSQL 驱动注册与连接管理）
 pkg/quota/      配额计算与消耗
-pkg/mailer/     协议层：imapx/、回退链、代理、导入导出格式
+pkg/mailer/     协议层：imapx/、graph/、回退链、代理、导入导出格式
+pkg/translate/  邮件翻译：引擎与兜底链
+pkg/waffo/      Waffo 支付：API 请求签名、HTTP client、Webhook 验签
 pkg/job/        任务系统：Manager、worker pool、事件广播
 pkg/handler/    HTTP 处理器、SSE writer
 pkg/service/    业务逻辑
@@ -112,6 +115,7 @@ server 二进制的构建、Docker 镜像和 CI 全都背上这些依赖。两�
 | 1003 | 用户已被管理员禁用 |
 | 1004 | 邮箱账号已存在 |
 | 1005 | 上游邮件服务失败，`data` 带 `{error_kind, channel}` |
+| 1006 | 翻译不可用（首选与兜底翻译引擎都没成功），前端保留原文并内联提示 |
 
 `error_kind` 必须回传：前端据此区分「重新授权」「联系服务商」「检查代理」三种完全不同的处置，
 只给一段文案用户不知道该做什么。
@@ -187,7 +191,7 @@ Key 认证通过后被塞成一个只读的虚拟租户角色 `model.TenantRoleA
 `pkg/quota` 的 `Effective`（直接取所挂套餐的额度，没有逐租户覆盖；管理员要多给就分配另一档套餐）、`CheckAndConsume`（先加后判、超额回滚）、
 `CheckCount`。要点：
 
-- 走远端**之前**扣（`daily_mail_fetch`）：扣完才发请求，超额时一个远端调用都不产生
+- 走远端**之前**扣（metric `mail_fetch`，套餐列 `daily_mail_fetch`）：扣完才发请求，超额时一个远端调用都不产生。翻译同理：metric `translate`，套餐列 `daily_translate`
 - **取件额度对所有来源一视同仁**：网页、API Key、管理员共用同一个计数器与同一条上限。
   只限 API 是行不通的——会话 Cookie 一样能写进脚本，那等于留了个「逆向网页就能绕开」的口子
 - **令牌刷新没有额度**（000013 起），只用 `quota.Record` 记账：它是「账号还能不能用」的
@@ -229,7 +233,7 @@ Key 认证通过后被塞成一个只读的虚拟租户角色 `model.TenantRoleA
 Kumo 这个版本**有** `DropdownMenu`（`@cloudflare/kumo/components/dropdown`），
 `Trigger` / `Content` / `Item` / `Separator` / `Sub*` 一应俱全，`Item` 支持
 `disabled` 与 `variant="danger"`。此处一度写着「没有」——那是更早的 Kumo 版本，
-升级后已经可用，`GroupsPage` 的行内菜单就在用它。
+升级后已经可用，`GroupList`（`web/src/components/mail/GroupList.tsx`）的行内菜单就在用它。
 
 > 用它写测试时注意：菜单渲染在 portal 里且外面套了几层 focus guard，
 > `getAllByRole("menuitem")` 偶尔会漏掉第一项，直接 `querySelectorAll('[role="menuitem"]')`
@@ -349,7 +353,7 @@ DOMPurify 净化 + `sandbox` iframe 双层隔离（**不给** `allow-scripts`、
 
 ## 8. 工具与命令
 
-必需：Go 1.25+、Bun、sqlc、golangci-lint（版本见 [docs/golangci-lint.md](docs/golangci-lint.md)）、
+必需：Go 1.26+、Bun、sqlc、golangci-lint（版本见 [docs/golangci-lint.md](docs/golangci-lint.md)）、
 Air（可选，热重载）。`make tools` 装齐，`make check` 检查。
 
 ```bash
@@ -366,7 +370,9 @@ make package-desktop # 打包当前平台的安装包到 dist-desktop/
 ```
 
 提交前至少 `make lint && make test`；动了 `desktop/` 再加 `make lint-desktop`。
-CI 会跑 `go test -race`、PostgreSQL 对照测试、前端 lint / 格式检查与测试；
+CI（`ci.yml`，push / PR 到 main）会跑 `go test -race`、PostgreSQL 对照测试、前端 lint / 格式检查与测试；
+`docker-publish.yml` 在 push 到 main、push 版本 tag `v*` 或手动 `workflow_dispatch` 时构建并推送
+多架构 Docker 镜像到 GHCR（main 出 `latest` / `main` / `sha-<short>`，tag 出同名 tag）；
 版本 tag 另外触发 Docker 镜像（`build.yml`）与桌面包（`desktop.yml`，
 只出 macOS arm64 / Windows x64 / Linux x64 三个目标）。
 

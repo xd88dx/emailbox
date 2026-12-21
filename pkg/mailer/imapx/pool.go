@@ -74,23 +74,36 @@ func NewSessionPool(cfg PoolConfig) *SessionPool {
 // 取最近使用的那条:越新越可能还没被服务端断开。超过 IdleTTL 的直接关掉,
 // 避免把「大概已经死了」的连接交出去。
 func (p *SessionPool) acquire(key string) *session {
+	// 锁内只摘除条目，关闭放到锁外：close 可能等网络，
+	// 持锁关闭会让所有账号的 acquire 一起排队。
+	var expired []*session
+	var found *session
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	list := p.idle[key]
 	for len(list) > 0 {
 		entry := list[len(list)-1]
 		list = list[:len(list)-1]
 		p.total--
 		if time.Since(entry.lastUsed) > p.idleTTL {
-			entry.session.close()
+			expired = append(expired, entry.session)
 			continue
 		}
-		p.idle[key] = list
-		entry.session.reused = true
-		return entry.session
+		found = entry.session
+		break
 	}
-	delete(p.idle, key)
-	return nil
+	if len(list) == 0 {
+		delete(p.idle, key)
+	} else {
+		p.idle[key] = list
+	}
+	p.mu.Unlock()
+	for _, s := range expired {
+		s.close()
+	}
+	if found != nil {
+		found.reused = true
+	}
+	return found
 }
 
 // release 把用完的会话放回池里。超过上限时直接关闭。

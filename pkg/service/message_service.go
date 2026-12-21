@@ -25,6 +25,7 @@ var (
 	// 所以在进协议层之前就挡下。
 	ErrAccountBanned   = errors.New("账号已被服务商封禁")
 	ErrAccountDisabled = errors.New("账号已被停用")
+	ErrBatchTooLarge   = errors.New("单次批量操作最多 1000 封")
 	// ErrCredentialUndecryptable 通常意味着 ENCRYPTION_KEY 换过了。
 	// 必须与「密码错误」区分开：报成密码错误的话用户会去改密码，越改越乱。
 	ErrCredentialUndecryptable = errors.New("凭据无法解密，请检查 ENCRYPTION_KEY 是否变更")
@@ -47,8 +48,9 @@ type MessageService struct {
 	chainFor func(account *model.MailAccount) mailer.Client
 	// 收件箱首页缓存:自动打开/切换邮箱时一分钟内不重复打上游。
 	// 手动刷新(force)绕过它,否则用户按了刷新却看到同一份缓存。
-	cacheMu sync.Mutex
-	cache   map[string]messageCacheEntry
+	cacheMu  sync.Mutex
+	cache    map[string]messageCacheEntry
+	cacheGen map[string]uint64
 	// pool 跨请求复用已登录的 IMAP 会话。它按账号隔离,且只由本服务持有——
 	// 做成包级变量会让不同租户的连接混在一起,那是最不该发生的一类串号。
 	pool *imapx.SessionPool
@@ -196,6 +198,7 @@ func (s *MessageService) fetchList(
 	account *model.MailAccount, cred mailer.Credential,
 	opt mailer.ListOptions, wantUnread, cacheable bool, cacheKey string,
 ) (*MessageListResult, error) {
+	gen := s.cacheGeneration(tenantID, accountID)
 	// 配额在走远端之前扣：扣完才发请求，超额时一个远端调用都不产生。
 	// 已由缓存满足的请求在上面就返回了，不会扣额度。
 	if err := s.quota.CheckAndConsume(ctx, tenantID, model.MetricMailFetch, 1); err != nil {
@@ -205,7 +208,7 @@ func (s *MessageService) fetchList(
 	client, record := s.clientFor(ctx, tenantID, account)
 	if opt.Folder == mailer.FolderAll {
 		result, unread, err := s.listAll(
-			ctx, tenantID, accountID, client, record, cred, opt, wantUnread, cacheable,
+			ctx, tenantID, accountID, client, record, cred, opt, wantUnread, cacheable, gen,
 		)
 		if err != nil {
 			return nil, err
@@ -215,7 +218,7 @@ func (s *MessageService) fetchList(
 		result.Channel = account.AuthChannel
 		s.rememberUnread(ctx, tenantID, accountID, unread)
 		if cacheable {
-			s.cachePut(cacheKey, result)
+			s.cachePutGen(tenantID, accountID, gen, cacheKey, result)
 		}
 		return result, nil
 	}
@@ -231,7 +234,7 @@ func (s *MessageService) fetchList(
 		Channel: channelOf(err, account),
 	}
 	if cacheable {
-		s.cachePut(cacheKey, result)
+		s.cachePutGen(tenantID, accountID, gen, cacheKey, result)
 	}
 	return result, nil
 }
@@ -283,7 +286,7 @@ func (s *MessageService) refreshInBackground(
 func (s *MessageService) listAll(
 	ctx context.Context, tenantID, accountID string, client mailer.Client,
 	record func(error), cred mailer.Credential, opt mailer.ListOptions,
-	wantUnread, cacheable bool,
+	wantUnread, cacheable bool, gen uint64,
 ) (*MessageListResult, *int, error) {
 	folders := []mailer.Folder{mailer.FolderInbox, mailer.FolderJunk}
 	// 两个邮件夹互不依赖,各自从会话池取一条连接并行拉。串行时一次
@@ -332,7 +335,8 @@ func (s *MessageService) listAll(
 			unread = count
 		}
 		if cacheable {
-			s.cachePut(s.folderCacheKey(tenantID, accountID, folder, cacheTop),
+			s.cachePutGen(tenantID, accountID, gen,
+				s.folderCacheKey(tenantID, accountID, folder, cacheTop),
 				&MessageListResult{Items: nonNil(part)})
 		}
 		parts[i] = part
@@ -505,6 +509,9 @@ func (s *MessageService) batch(
 ) (mailer.BatchResult, error) {
 	if len(items) == 0 {
 		return mailer.BatchResult{}, nil
+	}
+	if len(items) > 1000 {
+		return mailer.BatchResult{}, ErrBatchTooLarge
 	}
 	for _, item := range items {
 		if item.Folder == mailer.FolderAll || !mailer.ValidFolder(item.Folder) {

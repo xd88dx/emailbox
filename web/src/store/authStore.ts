@@ -33,6 +33,15 @@ interface AuthState {
 // 没有这道去重就能看到两次一模一样的会话请求（这正是 StrictMode 想让你发现的东西）。
 let sessionInFlight: Promise<AuthResponse | null> | null = null;
 
+// 会话世代：登出/失效/登录/注册都递增。loadSession 发出时记下世代，
+// 返回时世代变了就丢弃结果——否则「恢复会话请求在途时用户登出」，
+// 慢返回的旧响应会把已登出的会话重新写回已登录状态。
+let sessionGeneration = 0;
+const bumpGeneration = () => {
+  sessionGeneration += 1;
+  sessionInFlight = null;
+};
+
 export const useAuthStore = create<AuthState>((set) => ({
   user: null,
   isAuthenticated: false,
@@ -42,9 +51,11 @@ export const useAuthStore = create<AuthState>((set) => ({
   autoRefreshDefaultMinutes: 0,
   loadSession: async () => {
     if (sessionInFlight) return sessionInFlight;
-    sessionInFlight = (async () => {
+    const generation = sessionGeneration;
+    const request = (async () => {
       try {
         const r = await userApi.session();
+        if (generation !== sessionGeneration) return null;
         set({
           user: r.data.user,
           isAuthenticated: true,
@@ -55,18 +66,22 @@ export const useAuthStore = create<AuthState>((set) => ({
         });
         return r.data;
       } catch {
+        if (generation !== sessionGeneration) return null;
         set({ user: null, isAuthenticated: false, loading: false });
         return null;
       }
     })();
+    sessionInFlight = request;
     try {
-      return await sessionInFlight;
+      return await request;
     } finally {
       // 用完就清，不做长期缓存：登出后再登录要能重新取一次真实状态。
-      sessionInFlight = null;
+      // 只清自己这一笔，别把登出后新发的请求误清掉。
+      if (sessionInFlight === request) sessionInFlight = null;
     }
   },
   login: async (data) => {
+    bumpGeneration();
     const r = await userApi.login(data);
     set({
       user: r.data.user,
@@ -78,6 +93,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     return r.data;
   },
   register: async (data) => {
+    bumpGeneration();
     const r = await userApi.register(data);
     set({
       user: r.data.user,
@@ -93,6 +109,8 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ user: r.data });
   },
   logout: async () => {
+    // 先递增世代并清在途恢复请求，再发登出：期间任何旧响应回来都被丢弃。
+    bumpGeneration();
     try {
       await userApi.logout();
     } finally {
@@ -100,6 +118,9 @@ export const useAuthStore = create<AuthState>((set) => ({
     }
   },
   setUser: (user) => set({ user, isAuthenticated: true }),
-  clearAuth: () => set({ user: null, isAuthenticated: false, loading: false }),
+  clearAuth: () => {
+    bumpGeneration();
+    set({ user: null, isAuthenticated: false, loading: false });
+  },
 }));
 onUnauthorized(() => useAuthStore.getState().clearAuth());

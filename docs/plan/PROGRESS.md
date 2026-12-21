@@ -1545,3 +1545,24 @@ parity 用例通过；本地整包启动验证迁移 27 已应用、登录与列
 - 前端：悬停账号行停留 150ms（或键盘聚焦）时预取默认文件夹首页写入列表缓存，60 秒内不重复、在途去重、失败静默；扫过整列不会逐个打上游。
 - 验证：新增 SWR 窗口单测；前端 lint/tsc/141 测试通过（1 条既有风格 warning：MessageList 导出非组件函数）。
 - 补并发上限防预取/后台刷新挤占前台：前端悬停预取同时最多 2 笔、超限丢弃不排队；服务端 SWR 后台刷新信号量上限 4、满了跳过本次（旧列表照常返回）。
+
+## 2026-12-21 全项目审计修复
+
+按用户要求以架构/性能最优原则审计全项目（邮件协议、后端其余、前端、文档四路，模拟真实用户本地构建运行验证），修复确凿问题：
+
+- IMAP 连接层空闲 deadline + 先关底层连接再收尾 + 会话池锁外关闭，半开连接不再永久阻塞/拖死池。
+- 带邮件 ID 的操作按 ID 体系限定通道，Graph ID 不再被 IMAP 当 UID 解析（防删错信）。
+- Graph nextLink 剥 /v1.0 防双重前缀，分页加页数上限；Detail $batch 缺失子响应回退串行，不再返回空详情冒充成功；Graph 响应体 64MiB 上限。
+- SWR 缓存代次校验：删除/标已读后在途后台刷新写回被丢弃，已删邮件不复活。
+- 请求体上限逐端点对齐（delete-invalid/jobs/webhook），不再无上限或必 413。
+- API Key 鉴权 JOIN 租户与创建者状态，禁用/删除用户后旧 Key 立即失效。
+- 软删账号同时清代理三列密文；任务提交 job+items 同事务，pending 僵尸纳入 ReapStale。
+- SQLite 时间参数补 UTC（ListStaleJobs/DeleteJobEventsBefore/GroupRefreshFailures）。
+- APP_ENV 白名单（拼错启动失败，不再静默开发模式明文落库）；分页 Page 上限防溢出；批量操作条数上限。
+- 安全响应头（nosniff/frame deny/referrer）+ API no-store；CORS 补 PUT 与 Authorization；ZIP 条目名净化防 Zip Slip 并设条目/总大小上限。
+- 迁移 000028 补账号列表其余排序与 jobs/events/logs 索引。
+- 前端：远程图片未授权 CSP 收紧且逐封授权、抽屉按账号重挂载、租户切换重挂载隔离、登出清 store 断 SSE、会话世代校验、SSE 不无限重连、AdminUsers 分页、批量删除确认、列表分页去重、预取合并与缓存版本、theme 存储保护、偏好跨标签同步、结账幂等键复用。
+- 文档：删除语义、限流事实、docker 已知限制与发布工作流、README 版本与安全启动、03 迁移表至 000027、08/09 daily_translate 与价格路由、configuration 默认值、AGENTS 业务码等按代码修正。
+
+验证：go vet 全过；go test ./... 仅既有环境性失败 TestDialTLSClassifiesDialFailure（本机出口网关拦截 192.0.2.1，干净 HEAD 同样失败）；前端 lint/tsc/144 测试全过；本地生产模式构建运行，首页/登录/账号列表/安全头/预压缩资源实测正常。
+未修（需产品决策或大改造）：SSRF 出站地址策略（自定义 IMAP/代理指向内网，自部署与多租户取向冲突）、代理全挂直连兜底、附件流式下载、计费并发原子性、SQLite 读写分离、复合外键与清理策略、tag 双工作流重复推镜像。

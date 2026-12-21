@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"strings"
 
 	"emailbox/pkg/mailer"
 )
@@ -80,7 +81,7 @@ func (c *Client) MarkAllRead(ctx context.Context, cred mailer.Credential) error 
 func (c *Client) listFolderIDs(ctx context.Context, s *session) ([]string, error) {
 	path := "/me/mailFolders?$select=id&$top=100"
 	var ids []string
-	for path != "" {
+	for pages := 0; path != "" && pages < 50; pages++ {
 		var page graphPage
 		if err := c.doJSON(ctx, s, "GET", path, nil, &page); err != nil {
 			return nil, err
@@ -97,7 +98,7 @@ func (c *Client) listUnreadRefs(ctx context.Context, s *session, folderID string
 	path := "/me/mailFolders/" + url.PathEscape(folderID) +
 		"/messages?$filter=isRead%20eq%20false&$select=id&$top=500"
 	var refs []mailer.MessageRef
-	for path != "" {
+	for pages := 0; path != "" && pages < 200; pages++ {
 		var page graphPage
 		if err := c.doJSON(ctx, s, "GET", path, nil, &page); err != nil {
 			return nil, err
@@ -120,8 +121,11 @@ func nextPath(link string) string {
 	if err != nil {
 		return ""
 	}
+	// nextLink 是绝对地址且路径含 /v1.0，doJSON 的 BaseURL 也含 /v1.0，
+	// 不剥掉会拼出 /v1.0/v1.0/... 必 404。
+	path := strings.TrimPrefix(u.Path, "/v1.0")
 	if u.RawQuery == "" {
-		return u.Path
+		return path
 	}
-	return u.Path + "?" + u.RawQuery
+	return path + "?" + u.RawQuery
 }

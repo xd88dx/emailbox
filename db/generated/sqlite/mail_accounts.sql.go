@@ -45,7 +45,8 @@ func (q *Queries) BatchMoveMailAccounts(ctx context.Context, arg BatchMoveMailAc
 const batchSoftDeleteMailAccounts = `-- name: BatchSoftDeleteMailAccounts :execrows
 UPDATE mail_accounts
 SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP,
-    password_enc = '', refresh_token_enc = '', imap_password_enc = ''
+    password_enc = '', refresh_token_enc = '', imap_password_enc = '',
+    proxy_url = '', fallback_proxy_url_1 = '', fallback_proxy_url_2 = ''
 WHERE tenant_id = ? AND deleted_at IS NULL AND id IN (/*SLICE:account_ids*/?)
 `
 
@@ -1313,7 +1314,8 @@ func (q *Queries) ResetMailAccountHealth(ctx context.Context, arg ResetMailAccou
 const softDeleteInvalidMailAccounts = `-- name: SoftDeleteInvalidMailAccounts :execrows
 UPDATE mail_accounts
 SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP,
-    password_enc = '', refresh_token_enc = '', imap_password_enc = ''
+    password_enc = '', refresh_token_enc = '', imap_password_enc = '',
+    proxy_url = '', fallback_proxy_url_1 = '', fallback_proxy_url_2 = ''
 WHERE tenant_id = ?1
   AND deleted_at IS NULL
   AND health_status = 'invalid'
@@ -1339,7 +1341,8 @@ func (q *Queries) SoftDeleteInvalidMailAccounts(ctx context.Context, arg SoftDel
 const softDeleteMailAccount = `-- name: SoftDeleteMailAccount :execrows
 UPDATE mail_accounts
 SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP,
-    password_enc = '', refresh_token_enc = '', imap_password_enc = ''
+    password_enc = '', refresh_token_enc = '', imap_password_enc = '',
+    proxy_url = '', fallback_proxy_url_1 = '', fallback_proxy_url_2 = ''
 WHERE tenant_id = ? AND id = ? AND deleted_at IS NULL
 `
 
@@ -1361,7 +1364,8 @@ func (q *Queries) SoftDeleteMailAccount(ctx context.Context, arg SoftDeleteMailA
 const softDeleteMailAccountsByTenant = `-- name: SoftDeleteMailAccountsByTenant :execrows
 UPDATE mail_accounts
 SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP,
-    password_enc = '', refresh_token_enc = '', imap_password_enc = ''
+    password_enc = '', refresh_token_enc = '', imap_password_enc = '',
+    proxy_url = '', fallback_proxy_url_1 = '', fallback_proxy_url_2 = ''
 WHERE tenant_id = ? AND deleted_at IS NULL
 `
 

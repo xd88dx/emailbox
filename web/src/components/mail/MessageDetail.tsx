@@ -395,7 +395,13 @@ export function MessageDetail({
       {detail && (
         <>
           <AttachmentList tenantID={tenantID} accountID={accountID} message={detail} />
-          <MessageBody body={detail.body} bodyType={detail.body_type} />
+          {/* key 按邮件重置「加载远程图片」授权：上一封点了仍要加载，
+              不能让下一封的追踪像素未经确认就发出去。 */}
+          <MessageBody
+            key={`${accountID}|${message.folder}|${message.id}`}
+            body={detail.body}
+            bodyType={detail.body_type}
+          />
         </>
       )}
     </section>

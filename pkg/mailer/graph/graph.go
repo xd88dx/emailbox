@@ -228,7 +228,7 @@ func (c *Client) doJSON(ctx context.Context, s *session, method, path string, bo
 			}
 			return newError(mailer.ErrKindNetwork, "请求 Graph 失败", 0, err)
 		}
-		raw, readErr := io.ReadAll(resp.Body)
+		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 		_ = resp.Body.Close()
 
 		if resp.StatusCode >= 200 && resp.StatusCode < 300 {

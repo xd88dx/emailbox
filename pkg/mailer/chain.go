@@ -73,8 +73,27 @@ func runChain[T any](
 	ctx context.Context, c *Chain, cred Credential,
 	call func(client Client) (T, error),
 ) (T, error) {
+	return runChainOn(ctx, c, cred, nil, call)
+}
+
+// runChainOn 只在 allowed 通道内回退（nil 表示全部）。
+// 带邮件 ID 的操作必须按 ID 体系限定通道：Graph 的不透明 ID 喂给 IMAP
+// 会被当 UID 解析，纯数字形态时删掉的是另一封信；反向同样无意义。
+func runChainOn[T any](
+	ctx context.Context, c *Chain, cred Credential, allowed map[string]bool,
+	call func(client Client) (T, error),
+) (T, error) {
 	var zero T
 	order := ChannelOrder(cred)
+	if allowed != nil {
+		filtered := order[:0]
+		for _, ch := range order {
+			if allowed[ch] {
+				filtered = append(filtered, ch)
+			}
+		}
+		order = filtered
+	}
 	attempts := make([]Attempt, 0, len(order))
 	var lastErr error
 
@@ -153,26 +172,45 @@ func (c *Chain) ListWithUnread(ctx context.Context, cred Credential, opt ListOpt
 	})
 }
 
+// channelsForIDMode 返回能理解该 ID 体系的通道集合。
+// IDModeNone 是 Graph 不透明 ID；uid/sequence 是 IMAP 编号。
+func channelsForIDMode(cred Credential, idMode string) map[string]bool {
+	if cred.AccountType != AccountTypeOutlook ||
+		idMode == IDModeUID || idMode == IDModeSequence {
+		return map[string]bool{ChannelIMAP: true, ChannelIMAPNew: true, ChannelIMAPOld: true, ChannelIMAPGmail: true}
+	}
+	return map[string]bool{ChannelGraph: true}
+}
+
+// channelsForItems 按批次的 ID 体系限定通道。混合体系的批次不存在
+// （同一列表只来自一个通道），取第一项判定即可。
+func channelsForItems(cred Credential, items []MessageRef) map[string]bool {
+	if len(items) == 0 {
+		return nil
+	}
+	return channelsForIDMode(cred, items[0].IDMode)
+}
+
 func (c *Chain) Detail(ctx context.Context, cred Credential, folder Folder, id, idMode string) (*Detail, error) {
-	return runChain(ctx, c, cred, func(client Client) (*Detail, error) {
+	return runChainOn(ctx, c, cred, channelsForIDMode(cred, idMode), func(client Client) (*Detail, error) {
 		return client.Detail(ctx, cred, folder, id, idMode)
 	})
 }
 
 func (c *Chain) Attachment(ctx context.Context, cred Credential, folder Folder, msgID, idMode, attID string) (*Attachment, error) {
-	return runChain(ctx, c, cred, func(client Client) (*Attachment, error) {
+	return runChainOn(ctx, c, cred, channelsForIDMode(cred, idMode), func(client Client) (*Attachment, error) {
 		return client.Attachment(ctx, cred, folder, msgID, idMode, attID)
 	})
 }
 
 func (c *Chain) MarkRead(ctx context.Context, cred Credential, items []MessageRef) (BatchResult, error) {
-	return runChain(ctx, c, cred, func(client Client) (BatchResult, error) {
+	return runChainOn(ctx, c, cred, channelsForItems(cred, items), func(client Client) (BatchResult, error) {
 		return client.MarkRead(ctx, cred, items)
 	})
 }
 
 func (c *Chain) Delete(ctx context.Context, cred Credential, items []MessageRef, mode DeleteMode) (BatchResult, error) {
-	return runChain(ctx, c, cred, func(client Client) (BatchResult, error) {
+	return runChainOn(ctx, c, cred, channelsForItems(cred, items), func(client Client) (BatchResult, error) {
 		return client.Delete(ctx, cred, items, mode)
 	})
 }

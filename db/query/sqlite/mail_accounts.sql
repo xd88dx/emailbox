@@ -55,7 +55,8 @@ WHERE tenant_id = ? AND id = ? AND deleted_at IS NULL;
 -- name: SoftDeleteMailAccount :execrows
 UPDATE mail_accounts
 SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP,
-    password_enc = '', refresh_token_enc = '', imap_password_enc = ''
+    password_enc = '', refresh_token_enc = '', imap_password_enc = '',
+    proxy_url = '', fallback_proxy_url_1 = '', fallback_proxy_url_2 = ''
 WHERE tenant_id = ? AND id = ? AND deleted_at IS NULL;
 
 -- name: BatchMoveMailAccounts :execrows
@@ -77,7 +78,8 @@ WHERE tenant_id = ? AND deleted_at IS NULL AND id IN (sqlc.slice(account_ids));
 -- name: BatchSoftDeleteMailAccounts :execrows
 UPDATE mail_accounts
 SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP,
-    password_enc = '', refresh_token_enc = '', imap_password_enc = ''
+    password_enc = '', refresh_token_enc = '', imap_password_enc = '',
+    proxy_url = '', fallback_proxy_url_1 = '', fallback_proxy_url_2 = ''
 WHERE tenant_id = ? AND deleted_at IS NULL AND id IN (sqlc.slice(account_ids));
 
 -- Optional filters use the "NULL means ignore" pattern. tenant_id and
@@ -271,7 +273,8 @@ WHERE tenant_id = ? AND id = ? AND deleted_at IS NULL;
 -- name: SoftDeleteMailAccountsByTenant :execrows
 UPDATE mail_accounts
 SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP,
-    password_enc = '', refresh_token_enc = '', imap_password_enc = ''
+    password_enc = '', refresh_token_enc = '', imap_password_enc = '',
+    proxy_url = '', fallback_proxy_url_1 = '', fallback_proxy_url_2 = ''
 WHERE tenant_id = ? AND deleted_at IS NULL;
 
 -- Health is written only by real mailbox logins (health check jobs, mail
@@ -310,7 +313,8 @@ GROUP BY health_status, health_error_kind;
 -- name: SoftDeleteInvalidMailAccounts :execrows
 UPDATE mail_accounts
 SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP,
-    password_enc = '', refresh_token_enc = '', imap_password_enc = ''
+    password_enc = '', refresh_token_enc = '', imap_password_enc = '',
+    proxy_url = '', fallback_proxy_url_1 = '', fallback_proxy_url_2 = ''
 WHERE tenant_id = sqlc.arg(tenant_id)
   AND deleted_at IS NULL
   AND health_status = 'invalid'

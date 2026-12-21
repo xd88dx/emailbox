@@ -42,7 +42,7 @@ export function buildDocument(
   showRemoteImages: boolean,
 ): BuiltDocument {
   if (bodyType !== "html") {
-    return { html: wrap(escapeHTML(body), true), hadRemoteImages: false };
+    return { html: wrap(escapeHTML(body), true, "", showRemoteImages), hadRemoteImages: false };
   }
 
   // 邮件自带 <style> 会被 DOMPurify 丢掉：它属于 FORBID_CONTENTS（内容被丢弃），
@@ -69,6 +69,17 @@ export function buildDocument(
         }
       }
     }
+    // img 之外的远程引用同样是追踪像素的载体：background 属性、
+    // video poster、svg <image>、input[type=image]、内联 style 的 url()。
+    // 未授权时 CSP img-src 已收紧到 data:/cid: 兜底挡住实际加载，
+    // 这里负责把它们计入 hadRemoteImages，让提示条出现、用户能选择放行；
+    // style 里的 url() 另在 afterSanitizeAttributes 里剥掉（见下）。
+    for (const attr of ["background", "poster", "href", "xlink:href"]) {
+      const value = node.getAttribute(attr);
+      if (value && isRemoteURL(value)) hadRemoteImages = true;
+    }
+    const style = node.getAttribute("style");
+    if (style && /url\(\s*['"]?(?:https?:)?\/\//i.test(style)) hadRemoteImages = true;
   });
   purify.addHook("afterSanitizeAttributes", (node) => {
     if (!(node instanceof Element)) return;
@@ -82,6 +93,24 @@ export function buildDocument(
     const src = node.getAttribute("src");
     if (src?.trim().toLowerCase().startsWith("data:") && !DATA_IMAGE.test(src.trim())) {
       node.removeAttribute("src");
+    }
+
+    if (!showRemoteImages) {
+      // background / poster 是 img 之外的图片加载入口，未授权时直接摘掉；
+      // 内联 style 里的远程 url() 逐条剥离，保留其余排版声明。
+      for (const attr of ["background", "poster"]) {
+        const value = node.getAttribute(attr);
+        if (value && isRemoteURL(value)) node.removeAttribute(attr);
+      }
+      const style = node.getAttribute("style");
+      if (style && /url\(/i.test(style)) {
+        const cleaned = style
+          .split(";")
+          .filter((decl) => !/url\(\s*['"]?(?:https?:)?\/\//i.test(decl))
+          .join(";");
+        if (cleaned.trim()) node.setAttribute("style", cleaned);
+        else node.removeAttribute("style");
+      }
     }
 
     if (node.tagName !== "A") return;
@@ -118,7 +147,7 @@ export function buildDocument(
     ALLOWED_URI_REGEXP: ALLOWED_URI,
   });
 
-  return { html: wrap(clean, false, styles), hadRemoteImages };
+  return { html: wrap(clean, false, styles, showRemoteImages), hadRemoteImages };
 }
 
 // extractStyles 把正文里的 <style> 块抽出来，只保留「纯排版」的规则。
@@ -176,10 +205,14 @@ function escapeHTML(s: string): string {
 }
 
 // wrap 把正文包成一个完整文档。
-function wrap(content: string, plainText: boolean, styles = ""): string {
+function wrap(content: string, plainText: boolean, styles = "", showRemoteImages = false): string {
+  // 未授权时 img-src 只放 data:/cid:：img/background/poster/svg image/
+  // style url() 里漏网的远程引用（钩子只处理了 img src）全被 CSP 挡住，
+  // 不会向发件人发出追踪请求。用户点「仍要加载」后才放行 https/http。
+  // media-src 不单列：default-src 'none' 已挡住 video/audio 远程源。
   const csp = [
     "default-src 'none'",
-    "img-src data: https: http: cid:",
+    showRemoteImages ? "img-src data: https: http: cid:" : "img-src data: cid:",
     "style-src 'unsafe-inline'",
     "font-src data:",
   ].join("; ");

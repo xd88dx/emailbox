@@ -14,8 +14,14 @@ export type ResolvedTheme = "light" | "dark";
 const darkQuery = () => window.matchMedia("(prefers-color-scheme: dark)");
 
 function storedPreference(): ThemePreference {
-  const raw = localStorage.getItem(STORAGE_KEY);
-  return raw === "light" || raw === "dark" || raw === "system" ? raw : "system";
+  // 存储被禁用（隐私模式/策略拦截）时 localStorage 访问会直接抛错，
+  // 而 initTheme 在渲染前调用——抛出去就是整页白屏。读不到就跟随系统。
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw === "light" || raw === "dark" || raw === "system" ? raw : "system";
+  } catch {
+    return "system";
+  }
 }
 
 function resolveTheme(preference: ThemePreference): ResolvedTheme {
@@ -51,10 +57,14 @@ export function currentTheme(): ResolvedTheme {
 
 // setTheme 记住用户的选择并立即生效。"system" 表示交回给系统偏好。
 export function setTheme(preference: ThemePreference): ResolvedTheme {
-  if (preference === "system") {
-    localStorage.removeItem(STORAGE_KEY);
-  } else {
-    localStorage.setItem(STORAGE_KEY, preference);
+  try {
+    if (preference === "system") {
+      localStorage.removeItem(STORAGE_KEY);
+    } else {
+      localStorage.setItem(STORAGE_KEY, preference);
+    }
+  } catch {
+    // 存不下只是记不住偏好，本次切换照常生效，不能因此报错。
   }
   const resolved = resolveTheme(preference);
   apply(resolved);

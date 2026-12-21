@@ -10,7 +10,10 @@ import (
 )
 
 const getAPIKeyByHash = `-- name: GetAPIKeyByHash :one
-SELECT tenant_id, token_hash, token_enc, created_at, updated_at FROM tenant_api_keys WHERE token_hash = $1 LIMIT 1
+SELECT tenant_api_keys.tenant_id, tenant_api_keys.token_hash, tenant_api_keys.token_enc, tenant_api_keys.created_at, tenant_api_keys.updated_at FROM tenant_api_keys
+JOIN tenants ON tenants.id = tenant_api_keys.tenant_id AND tenants.deleted_at IS NULL
+JOIN users ON users.id = tenants.created_by AND users.deleted_at IS NULL AND users.status = 'active'
+WHERE tenant_api_keys.token_hash = $1 LIMIT 1
 `
 
 func (q *Queries) GetAPIKeyByHash(ctx context.Context, tokenHash string) (TenantApiKey, error) {

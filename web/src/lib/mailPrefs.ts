@@ -215,3 +215,28 @@ export function useDeleteMode(): [DeleteMode, (mode: DeleteMode) => void] {
   const mode = useSyncExternalStore(subscribe, readDeleteMode, () => DELETE_MODE_FALLBACK);
   return [mode, setDeleteMode];
 }
+
+// 跨标签页同步：另一个标签页改了偏好（尤其删除模式这类影响破坏性
+// 操作的设置），本页的缓存必须跟着更新，否则两个标签页对同一动作
+// 的处置不一致。storage 事件只在其他标签页触发，不会自激。
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    switch (event.key) {
+      case STORAGE_KEY:
+        cached = normalizeDefaultFolder(event.newValue);
+        break;
+      case READ_FILTER_STORAGE_KEY:
+        readFilterCached = normalizeShowReadFilter(event.newValue);
+        break;
+      case ACCOUNT_SORT_STORAGE_KEY:
+        accountSortCached = normalizeAccountSort(event.newValue);
+        break;
+      case DELETE_MODE_STORAGE_KEY:
+        deleteModeCached = normalizeDeleteMode(event.newValue);
+        break;
+      default:
+        return;
+    }
+    for (const listener of listeners) listener();
+  });
+}

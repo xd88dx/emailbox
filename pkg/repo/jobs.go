@@ -191,7 +191,7 @@ func (s *Store) GetJobStatus(ctx context.Context, jobID string) (string, error) 
 // ListStaleJobs 找出心跳早于 cutoff 且仍未终结的任务，即崩溃遗留的僵尸。
 func (s *Store) ListStaleJobs(ctx context.Context, cutoff time.Time) ([]model.Job, error) {
 	out := []model.Job{}
-	at := sql.NullTime{Time: cutoff, Valid: true}
+	at := sql.NullTime{Time: cutoff.UTC(), Valid: true}
 	if s.driver == "sqlite" {
 		rows, err := s.sqlite.ListStaleJobs(ctx, at)
 		if err != nil {
@@ -388,9 +388,9 @@ func (s *Store) MaxJobEventSeq(ctx context.Context, jobID string) (int64, error)
 // DeleteJobEventsBefore 清理过期事件。事件量与账号数成正比，不清会一直涨。
 func (s *Store) DeleteJobEventsBefore(ctx context.Context, cutoff time.Time) error {
 	if s.driver == "sqlite" {
-		return normalize(s.sqlite.DeleteJobEventsBefore(ctx, cutoff))
+		return normalize(s.sqlite.DeleteJobEventsBefore(ctx, cutoff.UTC()))
 	}
-	return normalize(s.postgres.DeleteJobEventsBefore(ctx, cutoff))
+	return normalize(s.postgres.DeleteJobEventsBefore(ctx, cutoff.UTC()))
 }
 
 func mapSJob(j sqlitedb.Job) model.Job {

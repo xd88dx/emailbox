@@ -39,7 +39,7 @@ Echo billing handler ──> BillingService ──> pkg/waffo HTTP client ──
        │                       │                         │
        │                       └── plans / prices / subscriptions / quota
        │
-       └── GET /api/v1/webhooks/waffo  <── Waffo HTTP webhook
+       └── POST /api/v1/webhooks/waffo  <── Waffo HTTP webhook
                  │ 原始 body + RSA-SHA256 验签
                  ▼
           billing_webhook_events（去重）
@@ -169,7 +169,7 @@ subscription_id   nullable FK tenant_subscriptions(id)
 
 ### 5.1 管理员维护套餐与价格
 
-1. 管理员编辑本地套餐名称、账号数、分组数、每日取件额度及月 / 年价格。
+1. 管理员编辑本地套餐名称、账号数、分组数、每日取件额度、每日翻译额度（`daily_translate`，第四项配额）及月 / 年价格。
 2. service 校验配额为 `-1` 或非负整数、金额为合法十进制字符串、币种和周期在白名单内。
 3. 本地事务先保存价格变体，再异步调用 Waffo 产品创建 / 更新接口；请求带稳定的幂等键。
 4. 成功后回写 `provider_product_id` 与 `sync_status=active`；失败保留本地草稿并显示同步错误，后台可重试。
@@ -198,7 +198,7 @@ Waffo HTTP Webhook 使用 `X-Waffo-Signature: t=<timestamp>,v1=<signature>` 与 
 
 1. 路由读取**原始 body**，限制请求体大小；解析 signature 的 `t` / `v1`。
 2. 使用 `timestamp + "." + rawBody` 做 RSA-SHA256 验签；Waffo 的 `timestamp` 是毫秒时间戳，按 `mode` 选择 Test / Production 公钥，并校验 45 分钟重试窗口。
-3. 校验 `storeId`、事件模式、`eventType`、`eventId`，再以 `event_id + mode` 插入去重表。
+3. 校验 `storeId`、事件模式、`eventType`、`eventId`，再以 `(event_type, event_id, mode)` 插入去重表（与 §4.5 的主键一致）。
 4. 已处理事件直接返回 2xx；新事件写入 `pending`，交给事务处理器，HTTP 端在 10 秒内返回。
 5. 事务按 `eventType` 更新订阅、当前周期与 `tenant_quotas`；事件乱序时以事件时间和当前状态保护旧事件，重复投递保持幂等。
 
@@ -227,10 +227,11 @@ Waffo HTTP Webhook 使用 `X-Waffo-Signature: t=<timestamp>,v1=<signature>` 与 
 |---|---|---|
 | `GET` | `/api/v1/admin/billing/settings` | 支付开关、模式、默认币种、配置就绪状态 |
 | `PATCH` | `/api/v1/admin/billing/settings` | 打开 / 关闭支付与默认币种 |
-| `GET` | `/api/v1/admin/plans` | 现有套餐 + 价格变体 + 同步状态 |
-| `POST` | `/api/v1/admin/plans/:id/prices` | 新增月付 / 年付价格 |
-| `PATCH` | `/api/v1/admin/plan-prices/:id` | 修改金额、币种、启用状态 |
-| `POST` | `/api/v1/admin/plan-prices/:id/sync` | 重试 Waffo 产品同步 |
+| `GET` | `/api/v1/admin/plans` | 现有套餐列表（价格变体另见下行） |
+| `GET` | `/api/v1/admin/billing/prices` | 全部价格变体 + 同步状态 |
+| `POST` | `/api/v1/admin/billing/prices` | 新增月付 / 年付价格 |
+| `PATCH` | `/api/v1/admin/billing/prices/:priceID` | 修改金额、币种、启用状态 |
+| `POST` | `/api/v1/admin/billing/prices/:priceID/sync` | 重试 Waffo 产品同步 |
 
 管理端写接口挂 `RequirePlatformAdmin`；租户写接口按 `Require(model.Permission...)` 校验权限。API 响应永远不含私钥、签名、buyer token。
 
@@ -245,7 +246,7 @@ Waffo HTTP Webhook 使用 `X-Waffo-Signature: t=<timestamp>,v1=<signature>` 与 
 | `POST` | `/api/v1/tenants/:tenantID/billing/cancel` | 请求周期末取消 |
 | `POST` | `/api/v1/tenants/:tenantID/billing/uncancel` | 撤销周期末取消 |
 
-这些端点沿用现有租户成员中间件与权限矩阵，跨租户 ID 统一返回 404。API Key 只读角色可读取套餐 / 订阅摘要，checkout、取消与恢复需要会话用户的写权限。
+这些端点沿用现有租户成员中间件与权限矩阵，跨租户 ID 统一返回 404。套餐 / 订阅 / 对账要 `tenant:read`，checkout、取消与恢复要 `tenant:update`；API Key 的虚拟角色只有 `mail:group:read` / `mail:account:read` / `mail:message:read`，因此**读不到套餐与订阅，也不能发起 checkout**。
 
 ### 6.3 Webhook
 
@@ -255,14 +256,14 @@ Waffo HTTP Webhook 使用 `X-Waffo-Signature: t=<timestamp>,v1=<signature>` 与 
 
 - 公开 `/pricing` 不要求登录，从 `GET /api/v1/pricing` 读取默认免费套餐额度与当前可购买的付费价格。
   免费档与注册共用 `DEFAULT_PLAN_CODE` 优先、找不到时回退 `is_default` 的选择逻辑，不能单查默认标记。
-  首页、公开顶栏与页脚均提供入口；金额、币种、计费周期及三项额度与后台一致，不在前端硬编码。
+  首页、公开顶栏与页脚均提供入口；金额、币种、计费周期及四项额度（含每日翻译）与后台一致，不在前端硬编码。
   支付关闭时只展示免费套餐，并说明付费购买暂未开放；读取失败展示错误和重试，不回退为“全部免费”。
-- 公开接口只返回套餐名称、账号数、分组数、每日取件次数和金额 / 币种 / 周期，不返回产品 ID、
+- 公开接口只返回套餐名称、账号数、分组数、每日取件次数、每日翻译次数和金额 / 币种 / 周期，不返回产品 ID、
   同步错误、支付配置、用户、租户或订阅数据。套餐和价格属于平台公开目录，不读租户业务表。
 - 取件额度由网页与 API 共用；令牌刷新不设每日次数配额，但仍受任务执行频率和上游风控限制。
 - `/legal/terms` 单独说明计费、退款、服务责任及违约处理，直接使用 `PageShell`，不显示登录后的设置页签。
   退款申请由真实客服渠道人工核实；本次不增加自动退款接口，也不把取消续费当作已退款。
-- `/settings/usage` 改成“套餐与用量”：当前套餐、三项额度、月 / 年切换、价格、订阅状态、周期末取消提示。
+- `/settings/usage` 改成“套餐与用量”：当前套餐、四项额度、月 / 年切换、价格、订阅状态、周期末取消提示。
 - 已有套餐卡继续使用 Kumo `LayerCard`、`Button variant="secondary"`，购买按钮仅在支付开关与价格同步状态满足时出现。
 - 购买动作同页跳转到 Waffo 结账页（见 §5.3 第 5 条）；回跳后刷新 `subscription` 与 `quota`，不在 URL 中保存 token 或私密字段。
 - `AdminPlansPage` 增加页面级支付开关、模式提示、币种和价格输入、Waffo 产品 ID / 同步状态；私钥字段永远不进入表单。
@@ -272,7 +273,7 @@ Waffo HTTP Webhook 使用 `X-Waffo-Signature: t=<timestamp>,v1=<signature>` 与 
 
 - 免费使用未支付费用，不涉及退款。重复 / 错误扣款核实后退还相应款项；因平台原因未能提供的
   已付费服务按未履行比例退款。已正常提供的服务不因主动取消或使用量少退款，保留法定权利。
-- 退款通过 `contact@mail.corouter.cc` 人工申请，提供用户名、付款邮箱、订单、付款信息与原因，
+- 退款通过客服邮箱人工申请（代码中 `web/src/lib/support.ts` 的 `SUPPORT_EMAIL` 目前是占位符 `abc@example.com`，部署时须替换为运营方真实客服邮箱，下同），提供用户名、付款邮箱、订单、付款信息与原因，
   3 个工作日内首次回复；原支付渠道退回。取消续费与退款分别确认，不把退款事件自动当成停权。
 - 普通直接损失赔偿上限为事发前 12 个月相关服务的实付费用，故意、重大过失、人身损害及依法不得
   限制的责任除外，退款义务与法定消费者权利保留。违规处理按情节采取整改、限额、暂停或终止。
@@ -289,7 +290,7 @@ Waffo HTTP Webhook 使用 `X-Waffo-Signature: t=<timestamp>,v1=<signature>` 与 
 - 业务数据存放在运营方自行租用并管理的云服务器上。云厂商只提供机器、磁盘和网络，不接收另行提交的数据副本，也拿不到解密密钥。政策不点名未提供的云厂商。
 - Cloudflare 只作 CDN 和 WAF，不存放业务数据库。CDN 不分发邮件正文、凭据或账户数据；访问仍会在传输中经过其网络。不提供解密密钥，不使用其统计分析产品。
 - 用户可在产品内访问、更正、删除托管账号并导出凭据。关闭平台账户没有自助入口，
-  经 `contact@mail.corouter.cc` 核实后停用并物理清除凭据密文；账户标识和退款所需订单记录按争议与法定保存保留。
+  经客服邮箱（占位符，部署时替换，见 §7.1）核实后停用并物理清除凭据密文；账户标识和退款所需订单记录按争议与法定保存保留。
   OAuth 需用户在服务商侧另行撤销，本地删除不会调用上游撤销接口。
 
 ## 8. 幂等、错误与安全
@@ -319,7 +320,7 @@ Waffo HTTP Webhook 使用 `X-Waffo-Signature: t=<timestamp>,v1=<signature>` 与 
 
 ## 10. 分阶段交付
 
-1. **基础层**：`pkg/waffo` 签名 / 验签、配置校验、`000019_billing`、repo 与模型。
+1. **基础层**：`pkg/waffo` 签名 / 验签、配置校验、`000020_billing`、repo 与模型。
 2. **管理端**：支付开关、价格变体、Waffo 产品同步与 AdminPlansPage。
 3. **用户端**：套餐卡、认证 checkout、订阅查询、取消 / 恢复接口。
 4. **权益层**：Webhook 异步处理、事件去重、订阅状态机、`tenant_quotas` 套餐来源。

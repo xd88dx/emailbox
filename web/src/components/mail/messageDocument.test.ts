@@ -94,6 +94,27 @@ describe("buildDocument · HTML 净化", () => {
     expect(body.querySelector("b")?.textContent).toBe("账单");
   });
 
+  it("未授权时 CSP img-src 只放 data:/cid:，授权后才放行 https/http", () => {
+    const blocked = buildDocument('<img src="https://tracker.example/x.png">', "html", false).html;
+    expect(blocked).toContain("img-src data: cid:");
+    expect(blocked).not.toContain("img-src data: https:");
+    const allowed = buildDocument('<img src="https://tracker.example/x.png">', "html", true).html;
+    expect(allowed).toContain("img-src data: https: http: cid:");
+  });
+
+  it("background / poster / 内联 style url() 远程引用同样被阻断并提示", () => {
+    const { html, hadRemoteImages } = buildDocument(
+      '<table background="https://tracker.example/bg.png"><tr><td ' +
+        'style="color:red;background-image:url(https://tracker.example/p.png)">x</td></tr></table>' +
+        '<video poster="https://tracker.example/poster.png"></video>',
+      "html",
+      false,
+    );
+    expect(hadRemoteImages).toBe(true);
+    expect(html).not.toContain("tracker.example");
+    expect(html).toContain("color:red");
+  });
+
   it("给外链补上 target=_blank 与 noopener", () => {
     const link = bodyOf('<a href="https://example.com">x</a>').querySelector("a");
     expect(link?.getAttribute("target")).toBe("_blank");

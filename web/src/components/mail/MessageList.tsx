@@ -47,7 +47,9 @@ function readListCache(key: string): CachedList | null {
 
 // 悬停预取的在途集合与新鲜阈值：刚拉过的列表不重复打上游，
 // 同一账号悬停多次只发一笔。
-const prefetching = new Set<string>();
+// 在途预取按 listKey 存 promise：正式打开同一账号时直接等这笔结果，
+// 不再重复打一遍上游（合并），而不是两笔请求竞速、慢的覆盖新的。
+const prefetching = new Map<string, Promise<{ items: Message[]; channel: string } | null>>();
 const PREFETCH_FRESH_MS = 60 * 1000;
 // 预取并发上限:慢慢滑过一列账号时每个都会触发预取,不设上限会瞬间
 // 打出几十笔上游请求,反而和真正点开的那笔抢代理/连接。超限直接丢弃
@@ -62,22 +64,30 @@ export function prefetchMessageList(tenantID: TenantRef, accountID: string, fold
   if (hit && Date.now() - hit.at < PREFETCH_FRESH_MS) return;
   if (prefetching.has(listKey)) return;
   if (prefetching.size >= PREFETCH_MAX_IN_FLIGHT) return;
-  prefetching.add(listKey);
-  void mailApi
+  // at 记请求发出时刻而不是返回时刻：慢预取返回时若已有更新的缓存
+  // （正式请求先完成），writeListCache 会按 at 拒绝旧结果覆盖。
+  const startedAt = Date.now();
+  const request = mailApi
     .messages(tenantID, accountID, { folder, top: PAGE_SIZE })
     .then((resp) => {
       writeListCache(listKey, {
         items: resp.data.items,
         channel: resp.data.channel,
         reachedEnd: resp.data.items.length < PAGE_SIZE,
-        at: Date.now(),
+        at: startedAt,
       });
+      return { items: resp.data.items, channel: resp.data.channel };
     })
-    .catch(() => {})
+    .catch(() => null)
     .finally(() => prefetching.delete(listKey));
+  prefetching.set(listKey, request);
 }
 
 function writeListCache(key: string, value: CachedList) {
+  // 版本比较：只接受不旧于现有条目的写入，慢返回的预取/旧请求
+  // 不能把更新的列表盖回去。
+  const existing = listCache.get(key);
+  if (existing && existing.at > value.at) return;
   if (!listCache.has(key) && listCache.size >= LIST_CACHE_MAX) {
     // 只缓存首页,丢最早写入的一条即可;不值得为「丢哪个」引入 LRU。
     const oldest = listCache.keys().next().value;
@@ -248,22 +258,32 @@ export function MessageList({
     forceRef.current = false;
     void (async () => {
       try {
-        const resp = await mailApi.messages(
-          tenantID,
-          accountID,
-          {
-            folder,
-            top: PAGE_SIZE,
-            refresh: force || undefined,
-          },
-          controller.signal,
-        );
+        // 与在途预取合并：悬停预取还没返回就点开时等同一笔结果，
+        // 不重复打上游。手动刷新（force）要的是绕过缓存的新数据，
+        // 不能拿预取结果充数，照常发自己的请求。
+        const inFlight = force ? undefined : prefetching.get(listKey);
+        const merged = inFlight ? await inFlight : null;
+        if (ignore) return;
+        const data =
+          merged ??
+          (
+            await mailApi.messages(
+              tenantID,
+              accountID,
+              {
+                folder,
+                top: PAGE_SIZE,
+                refresh: force || undefined,
+              },
+              controller.signal,
+            )
+          ).data;
         if (ignore) return;
         patch(key, (prev) => ({
           ...prev,
-          items: resp.data.items,
-          channel: resp.data.channel,
-          reachedEnd: resp.data.items.length < PAGE_SIZE,
+          items: data.items,
+          channel: data.channel,
+          reachedEnd: data.items.length < PAGE_SIZE,
           loading: false,
         }));
       } catch (e) {
@@ -282,7 +302,7 @@ export function MessageList({
       ignore = true;
       controller.abort();
     };
-  }, [key, tenantID, accountID, folder, patch, onAccountsChanged]);
+  }, [key, listKey, tenantID, accountID, folder, patch, onAccountsChanged]);
 
   // 每次拿到稳定结果就回写缓存。放在 effect 而不是 patch 内部:
   // 后者是在 setState 更新函数里做副作用,StrictMode 下会被调用两次。
@@ -301,12 +321,23 @@ export function MessageList({
       patch(key, (prev) => ({ ...prev, loading: true, error: "" }));
       try {
         const resp = await mailApi.messages(tenantID, accountID, { folder, skip, top: PAGE_SIZE });
-        patch(key, (prev) => ({
-          ...prev,
-          items: [...prev.items, ...resp.data.items],
-          reachedEnd: resp.data.items.length < PAGE_SIZE,
-          loading: false,
-        }));
+        patch(key, (prev) => {
+          // 分页期间有新邮件进来时 offset 会错位，下一页可能与已加载的
+          // 重叠；按 refKey 去重拼接，避免同一封信出现两行、选中状态串行。
+          const seen = new Set(prev.items.map(refKey));
+          const fresh = resp.data.items.filter((m) => {
+            const k = refKey(m);
+            if (seen.has(k)) return false;
+            seen.add(k);
+            return true;
+          });
+          return {
+            ...prev,
+            items: [...prev.items, ...fresh],
+            reachedEnd: resp.data.items.length < PAGE_SIZE,
+            loading: false,
+          };
+        });
       } catch (e) {
         patch(key, (prev) => ({ ...prev, error: message(e), loading: false }));
       }

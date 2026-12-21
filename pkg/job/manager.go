@@ -121,13 +121,18 @@ func (m *Manager) Submit(ctx context.Context, job model.Job, items []model.JobIt
 		return ErrNoRunner
 	}
 
-	if err := m.store.CreateJob(ctx, job); err != nil {
-		return err
-	}
-	if len(items) > 0 {
-		if err := m.store.CreateJobItems(ctx, items); err != nil {
+	// job 与 items 同一事务：items 写失败时不能留下 pending 僵尸任务，
+	// 它会被 CountActiveJobsByType 算作在跑、永久挡住同类型提交。
+	if err := m.store.WithTx(ctx, func(tx *repo.Store) error {
+		if err := tx.CreateJob(ctx, job); err != nil {
 			return err
 		}
+		if len(items) > 0 {
+			return tx.CreateJobItems(ctx, items)
+		}
+		return nil
+	}); err != nil {
+		return err
 	}
 
 	m.spawn(job)

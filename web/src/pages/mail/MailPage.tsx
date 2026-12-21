@@ -181,6 +181,12 @@ export default function MailPage({ scope }: MailPageProps = {}) {
         ]);
         if (ignore) return;
         setGroups(groupResp.data);
+        // 当前筛选的分组被删掉后 groupID 会悬空：列表按不存在的分组查、
+        // 界面却没有任何一处显示正在按它筛选。分组树里找不到就清掉筛选。
+        setGroupID((prev) => {
+          if (!prev) return prev;
+          return groupResp.data.some((n) => n.id === prev) ? prev : null;
+        });
         if (statsResp) setStats(statsResp.data);
       } catch (e) {
         if (!ignore) setError(e instanceof Error ? e.message : "加载失败");
@@ -221,9 +227,13 @@ export default function MailPage({ scope }: MailPageProps = {}) {
         const items = accountResp.data.items;
         setAccounts(items);
         setTotal(accountResp.data.pagination.total);
-        // 正在看信的那个账号如果被新的筛选条件排除掉了（或者干脆被删了），
-        // 右边两栏必须跟着收起来，否则界面上会出现一个左边根本找不到的邮箱。
-        setActiveAccount((prev) => (prev && items.some((a) => a.id === prev.id) ? prev : null));
+        // 正在看信的账号不在本页（翻页/筛选/排序把它挤出去了）时保留阅读面板：
+        // 仅凭「不在本页」区分不了被删还是被分页排除，误关正在读的信代价更大。
+        // 账号真被删时详情请求会报错，用户可手动关闭；批量删除路径另行处理。
+        setActiveAccount((prev) => {
+          if (!prev) return prev;
+          return items.find((a) => a.id === prev.id) ?? prev;
+        });
         setError("");
       } catch (e) {
         if (ignore) return;
@@ -431,8 +441,15 @@ export default function MailPage({ scope }: MailPageProps = {}) {
         page={page}
         perPage={perPage}
         total={total}
-        onPageChange={setPage}
-        onPerPageChange={setPerPage}
+        onPageChange={(next) => {
+          setPage(next);
+          clearSelection();
+        }}
+        onPerPageChange={(next) => {
+          setPerPage(next);
+          setPage(1);
+          clearSelection();
+        }}
         checkResults={jobType === "unread_check" ? checkResults : undefined}
         unreadFromCheck={checkLive}
       />
@@ -471,7 +488,10 @@ export default function MailPage({ scope }: MailPageProps = {}) {
           showReadFilter={showReadFilter}
           onShowReadFilterChange={setShowReadFilter}
           accountSort={accountSort}
-          onAccountSortChange={setAccountSort}
+          onAccountSortChange={(rule) => {
+            setAccountSort(rule);
+            resetPaging();
+          }}
           deleteMode={deleteMode}
           onDeleteModeChange={setDeleteMode}
         />
@@ -506,6 +526,7 @@ export default function MailPage({ scope }: MailPageProps = {}) {
       {editAccount && (
         <Suspense fallback={null}>
           <AccountDrawer
+            key={editAccount.id}
             tenantID={tenantID}
             account={editAccount}
             groups={groups}

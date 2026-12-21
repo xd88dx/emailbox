@@ -44,3 +44,32 @@ describe("loadSession 的并发去重", () => {
     expect(spy).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("loadSession 的世代校验", () => {
+  beforeEach(() => {
+    useAuthStore.setState({ user: null, isAuthenticated: false, loading: true });
+    vi.restoreAllMocks();
+  });
+
+  it("恢复请求在途时登出，慢返回的旧响应不能复活会话", async () => {
+    let resolveSession!: (v: never) => void;
+    vi.spyOn(userApi, "session").mockReturnValue(
+      new Promise((resolve) => {
+        resolveSession = resolve;
+      }) as never,
+    );
+    vi.spyOn(userApi, "logout").mockResolvedValue({ code: 0, data: null, message: "" } as never);
+
+    const pending = useAuthStore.getState().loadSession();
+    await useAuthStore.getState().logout();
+    resolveSession({
+      code: 0,
+      data: { user: { id: "u1", username: "alice" }, tenants: [] },
+      message: "",
+    } as never);
+    await pending;
+
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
+    expect(useAuthStore.getState().user).toBeNull();
+  });
+});

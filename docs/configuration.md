@@ -1,6 +1,8 @@
 # 配置
 
-项目通过环境变量配置，示例见根目录 `.env.example`。
+项目通过环境变量配置，示例见根目录 `.env.example`。本文代码块里的值除注明
+「默认」外都是**示例占位**（如 `password`、`YOUR_GOOGLE_CLIENT_ID`），
+照抄到真实部署等于没配；默认值以 `configs/config.go` 为准。
 
 ## 运行模式
 
@@ -10,6 +12,12 @@ APP_ENV=development
 
 `production` 下若干安全项会从「启动告警」升级为「启动失败」，目前包括 `ENCRYPTION_KEY`。
 
+**只有逐字等于 `production` 才算生产模式。** 代码不校验 `APP_ENV` 的取值
+（`configs.Init` 直接取字符串，`IsProduction()` 只做等值比较），写成
+`prod`、`Production` 或任何拼写错误都不会报错，而是**静默按开发模式运行**：
+缺 `ENCRYPTION_KEY` 只打一条告警、邮箱凭据明文落库。部署后请确认启动日志
+没有那条明文告警。
+
 ## 服务监听
 
 ```env
@@ -17,7 +25,8 @@ SERVER_HOST=0.0.0.0
 SERVER_PORT=1323
 ```
 
-单进程部署，Go 同时伺服 API 与 `static/` 下的前端产物。
+单进程部署，Go 同时伺服 API 与经 `go:embed` 嵌进二进制的前端产物
+（构建时落在 `pkg/webui/static/`），运行时不需要单独的静态目录。
 
 ## SQLite
 
@@ -33,7 +42,7 @@ DB_DRIVER=postgres
 DB_HOST=localhost
 DB_PORT=5432
 DB_USERNAME=postgres
-DB_PASSWORD=password
+DB_PASSWORD=password   # 示例占位，换成数据库的实际口令
 DB_NAME=emailbox
 DB_SSLMODE=disable
 ```
@@ -137,7 +146,7 @@ TRUST_PROXY=false
 ## OAuth 重新授权
 
 ```env
-MICROSOFT_OAUTH_ENABLED=true
+MICROSOFT_OAUTH_ENABLED=true   # 默认 true（自带参考项目 client ID）
 MICROSOFT_OAUTH_CLIENT_ID=9e5f94bc-e8a4-4e73-b8be-63364c29d753
 MICROSOFT_OAUTH_TENANT=common
 MICROSOFT_OAUTH_REDIRECT_URI=http://localhost:8080
@@ -157,22 +166,26 @@ https://YOUR_DOMAIN/api/v1/oauth/callback
 ```
 
 然后把它原样填入 `MICROSOFT_OAUTH_REDIRECT_URI`，并把 `OAUTH_RETURN_URL` 设成
-前端 Token 页的公开地址。两边必须与 Microsoft 应用注册值逐字一致。授权申请
-`offline_access`、`Mail.Read`、`Mail.ReadWrite` 与 `User.Read`，交换后通过身份端点核对账号主邮箱或已登记别名，
+前端 Token 页的公开地址（旧变量名 `MICROSOFT_OAUTH_RETURN_URL` 仍被兼容读取，
+新部署用 `OAUTH_RETURN_URL`）。两边必须与 Microsoft 应用注册值逐字一致。授权申请
+`openid profile email offline_access` 与 Graph 的 `Mail.Read`、`Mail.ReadWrite`、
+`User.Read`（`pkg/service/oauth_service.go` 拼装、`pkg/mailer/provider.go` 定义），
+交换后通过身份端点核对账号主邮箱或已登记别名，
 再用 Microsoft Graph 令牌端点验证新 refresh token；收信失败时服务端仍会回退到两条 IMAP OAuth 通道。
 
 ### Gmail IMAP OAuth
 
 ```env
-GOOGLE_OAUTH_ENABLED=true
-GOOGLE_OAUTH_CLIENT_ID=YOUR_GOOGLE_CLIENT_ID
+GOOGLE_OAUTH_ENABLED=false   # 默认 false；启用改 true，且必须同时填 CLIENT_ID，否则启动失败
+GOOGLE_OAUTH_CLIENT_ID=YOUR_GOOGLE_CLIENT_ID   # 示例占位
 GOOGLE_OAUTH_REDIRECT_URI=http://localhost:8080
 # GOOGLE_OAUTH_CLIENT_SECRET=YOUR_GOOGLE_CLIENT_SECRET
 OAUTH_RETURN_URL=http://localhost:5173/mail/tokens
 ```
 
 Google Cloud 中的 OAuth 客户端需要登记与环境一致的回调地址。Emailbox 申请
-`openid email profile https://mail.google.com/`，并使用 `access_type=offline` 保存
+`openid email profile https://mail.google.com/`（与代码中的 scope 拼装一致），
+并使用 `access_type=offline` 保存
 refresh token；邮件连接使用 Gmail XOAUTH2。Outlook 取件优先使用 Microsoft Graph，失败后回退到 IMAP OAuth。
 
 ## 批量任务
@@ -182,7 +195,8 @@ refresh token；邮件连接使用 Gmail XOAUTH2。Outlook 取件优先使用 Mi
 JOB_WORKERS=8
 # 同一任务里两个账号之间的间隔（毫秒），0 表示不等待
 JOB_ACCOUNT_DELAY_MS=0
-# job_events 的保留天数，超期的在启动时清理
+# job_events 的保留天数，由后台协程每 6 小时清理一轮（首轮在启动 6 小时后，
+# 不是启动时）；设为 0 或负数则完全不清理
 JOB_EVENT_RETENTION_DAYS=7
 # 收信检查与批量已读:同一服务商的最大并发、每秒请求数
 JOB_PROVIDER_CONCURRENCY=2
@@ -229,7 +243,8 @@ TLS1.2 的套件列表会额外包含 `TLS_RSA_WITH_*` 四条,同时保留默认
 大模型失败时保留传统引擎的译文。两者都没有配置时功能对用户隐藏。
 
 ```bash
-# 首选:OpenAI 兼容端点。三项必须同时配置,只配一半会启动失败。
+# 首选:OpenAI 兼容端点。三项必须同时配置,只配一半会启动失败;全不配则不用大模型。
+# 下面 URL 与模型名是示例,按你的端点改。
 LLM_BASEURL=https://api.openai.com/v1
 LLM_APIKEY=
 LLM_MODEL=gpt-4o-mini

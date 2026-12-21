@@ -122,6 +122,9 @@ func (f *JobFilter) Normalize() {
 	if f.Page < 1 {
 		f.Page = 1
 	}
+	if f.Page > 100000 {
+		f.Page = 100000
+	}
 	if f.Limit < 1 || f.Limit > 200 {
 		f.Limit = 20
 	}
@@ -139,6 +142,9 @@ type JobItemFilter struct {
 func (f *JobItemFilter) Normalize() {
 	if f.Page < 1 {
 		f.Page = 1
+	}
+	if f.Page > 100000 {
+		f.Page = 100000
 	}
 	// 逐项结果可能有几千条，页大小放宽到 500——失败清单常常要一次看全。
 	if f.Limit < 1 || f.Limit > 500 {
@@ -174,6 +180,9 @@ type RefreshLogFilter struct {
 func (f *RefreshLogFilter) Normalize() {
 	if f.Page < 1 {
 		f.Page = 1
+	}
+	if f.Page > 100000 {
+		f.Page = 100000
 	}
 	if f.Limit < 1 || f.Limit > 200 {
 		f.Limit = 50

@@ -166,6 +166,9 @@ func (f *AccountFilter) Normalize() {
 	if f.Page < 1 {
 		f.Page = 1
 	}
+	if f.Page > 100000 {
+		f.Page = 100000
+	}
 	if f.Limit <= 0 {
 		f.Limit = DefaultAccountPageSize
 	}

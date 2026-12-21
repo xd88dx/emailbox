@@ -62,6 +62,7 @@ func (c *Client) Channel() string { return c.cfg.Channel }
 // session 是一条已经登录好的 IMAP 连接。
 type session struct {
 	imap  *imapclient.Client
+	conn  net.Conn
 	proxy string
 	// uidCapable 表示该连接上可以用 UID 命令。几乎所有服务器都支持，
 	// 但这个标记要如实带到 Message.IDMode 上——混用 UID 与序列号会取到错误的邮件。
@@ -71,14 +72,32 @@ type session struct {
 }
 
 func (s *session) close() {
-	if s.imap == nil {
-		return
+	// 先关底层连接再收尾：服务器半开/不再回数据时 Logout().Wait() 会永久
+	// 阻塞（IMAP 命令本身没有 context），关连接能让所有等待立刻失败。
+	if s.conn != nil {
+		_ = s.conn.Close()
 	}
-	// LOGOUT 失败无所谓，紧接着的 Close 会把连接收掉；
-	// 连接已经断了的情况下报错反而是常态。
-	//nolint:errcheck // 故意丢弃：连接就要关了，LOGOUT 的结果没有意义
-	s.imap.Logout().Wait()
-	_ = s.imap.Close()
+	if s.imap != nil {
+		_ = s.imap.Close()
+	}
+}
+
+// deadlineConn 给每次读写加空闲超时。go-imap 的命令是无 context 的
+// Wait()/Collect()，连接层不设 deadline 时，接受了 TCP+TLS 却不再回
+// 数据的服务器/代理能让请求 goroutine 永久挂起，并拖死会话池。
+type deadlineConn struct {
+	net.Conn
+	timeout time.Duration
+}
+
+func (c *deadlineConn) Read(b []byte) (int, error) {
+	_ = c.Conn.SetReadDeadline(time.Now().Add(c.timeout))
+	return c.Conn.Read(b)
+}
+
+func (c *deadlineConn) Write(b []byte) (int, error) {
+	_ = c.Conn.SetWriteDeadline(time.Now().Add(c.timeout))
+	return c.Conn.Write(b)
 }
 
 func (s *session) idMode() string {
@@ -143,8 +162,9 @@ func (c *Client) connect(ctx context.Context, cred mailer.Credential, proxyURL s
 	}
 	dialMS := time.Since(start).Milliseconds()
 
-	client := imapclient.New(conn, &imapclient.Options{WordDecoder: wordDecoder})
-	s := &session{imap: client, proxy: proxyURL}
+	wrapped := &deadlineConn{Conn: conn, timeout: c.cfg.Timeout}
+	client := imapclient.New(wrapped, &imapclient.Options{WordDecoder: wordDecoder})
+	s := &session{imap: client, conn: conn, proxy: proxyURL}
 
 	identifyStart := time.Now()
 	c.identify(client)

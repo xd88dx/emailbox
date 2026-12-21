@@ -46,9 +46,16 @@ P0–P4 的表到 `000005` 就齐了。转发、分享链接、本地邮件保�
 | `000015_oauth_reauthorization` | Microsoft 重新授权的一次性流程表；账号刷新结果补 `error_kind` | 2026-08-28 |
 | `000016_drop_group_fallback_proxy` | 分组代理只留一个地址，删掉两个备用位；账号自己的代理仍是三列 | 2026-08-31 |
 | `000017_group_refresh_schedule` | 分组的定期令牌刷新：`refresh_interval_minutes` + `next_refresh_at` + 部分索引 | 2026-09-03 |
+| `000018_mail_auth_channels` | `mail_accounts` 整表重建，`auth_channel` CHECK 含 `graph` / `imap_new` / `imap_old` / `imap_gmail` / `imap` | 2026-09-23 |
+| `000019_restore_graph_channel` | 再次整表重建 `mail_accounts`，`auth_channel` 取值集与 `000018` 相同（保留 `graph`） | 2026-09-27 |
+| `000020_billing` | 计费五表 `billing_settings` / `plan_prices` / `tenant_subscriptions` / `billing_checkout_sessions` / `billing_webhook_events`；`tenant_quotas` 加 `plan_source` / `subscription_id` | 2026-09-27 |
+| `000021_account_health` | `mail_accounts` 加健康四列 `health_status` / `health_error_kind` / `health_error` / `health_checked_at` + `idx_mail_accounts_health` | 2026-09-27 |
+| `000022_drop_quota_overrides` | 删 `tenant_quotas` 逐租户覆盖列 `max_accounts` / `max_groups` / `daily_mail_fetch` / `note` / `updated_by`，额度只取套餐值 | 2026-09-27 |
 | `000023_drop_audit_logs` | 移除审计日志表及其索引，删除历史记录；回滚仅恢复空表结构 | 2026-10-04 |
+| `000024_mail_unread` | `mail_accounts` 加 `unread_count` / `unread_checked_at`（收信检查的未读元数据缓存，邮件本身不落库） | 2026-11-19 |
 | `000025_plan_translate` | `plans` 加 `daily_translate`(每日翻译配额,默认 200,-1 不限) | 2026-11-21 |
 | `000026_auto_refresh` | `users` 加 `auto_refresh_enabled` / `auto_refresh_minutes`：邮箱页自动收信检查的用户偏好，两列可空表示跟随部署默认 | 2026-11-22 |
+| `000027_account_list_indexes` | 账号列表排序的表达式索引 `idx_mail_accounts_list_created` / `idx_mail_accounts_list_email`（未读置顶 + 创建时间倒序 / 邮箱字母序） | 2026-12-21 |
 
 每个迁移 sqlite / postgres 各一份 `.up.sql` / `.down.sql`。
 `000002_saas` 的表定义见 [08 文档 §2、§4](08-saas-admin.md)，不在本文重复。
@@ -130,6 +137,13 @@ CREATE TABLE mail_accounts (
     last_refresh_error       TEXT NOT NULL DEFAULT '',
     last_refresh_error_kind  TEXT NOT NULL DEFAULT '',
     refresh_token_updated_at DATETIME,
+    health_status            TEXT NOT NULL DEFAULT 'unknown'
+                             CHECK (health_status IN ('unknown','ok','invalid','error')),
+    health_error_kind        TEXT NOT NULL DEFAULT '',
+    health_error             TEXT NOT NULL DEFAULT '',
+    health_checked_at        DATETIME,
+    unread_count             INTEGER NOT NULL DEFAULT 0 CHECK (unread_count >= 0),
+    unread_checked_at        DATETIME,
     created_at               DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at               DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_at               DATETIME
@@ -140,6 +154,14 @@ CREATE UNIQUE INDEX idx_mail_accounts_tenant_email ON mail_accounts(tenant_id, e
 CREATE INDEX idx_mail_accounts_group      ON mail_accounts(tenant_id, group_id, sort_order);
 CREATE INDEX idx_mail_accounts_refresh    ON mail_accounts(tenant_id, last_refresh_status, last_refresh_at);
 CREATE INDEX idx_mail_accounts_status     ON mail_accounts(tenant_id, status);
+CREATE INDEX idx_mail_accounts_health     ON mail_accounts(tenant_id, health_status);
+-- 000027：列表默认排序（未读置顶）走表达式索引，不再全租户扫描排序
+CREATE INDEX idx_mail_accounts_list_created
+    ON mail_accounts(tenant_id, (unread_count > 0) DESC, created_at DESC, id)
+    WHERE deleted_at IS NULL;
+CREATE INDEX idx_mail_accounts_list_email
+    ON mail_accounts(tenant_id, (unread_count > 0) DESC, email_normalized ASC, id)
+    WHERE deleted_at IS NULL;
 ```
 
 > **`000003` 里曾有三个 `forward_*` 列与 `idx_mail_accounts_forward` 索引**，
@@ -199,8 +221,8 @@ PKCE verifier 和交换后的 refresh token 用与邮箱凭据相同的 AES-256-
 CREATE TABLE jobs (
     id             TEXT PRIMARY KEY,
     tenant_id      TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-    type           TEXT NOT NULL,   -- token_refresh | import | export
-    trigger        TEXT NOT NULL DEFAULT 'manual',  -- manual | scheduled
+    type           TEXT NOT NULL,   -- token_refresh | account_check | unread_check | mark_read（model.JobType*）
+    trigger        TEXT NOT NULL DEFAULT 'manual',  -- manual | scheduled | api（model.JobTrigger*）
     status         TEXT NOT NULL DEFAULT 'pending'
                    CHECK (status IN ('pending','running','stopping','succeeded','partial','failed','stopped','interrupted')),
     created_by     TEXT REFERENCES users(id),

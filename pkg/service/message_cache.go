@@ -67,9 +67,33 @@ func (s *MessageService) cacheGetWithin(key string, allowStale bool) (*MessageLi
 	return &result, true
 }
 
+// cacheGeneration 返回账号当前缓存代次。删除/标已读失效时递增；
+// 在途的拉取（尤其 SWR 后台刷新）写回前比对代次，旧代次结果丢弃，
+// 否则删除前发起的刷新会把已删邮件写回缓存「复活」。
+func (s *MessageService) cacheGeneration(tenantID, accountID string) uint64 {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	return s.cacheGen[tenantID+"|"+accountID]
+}
+
+func (s *MessageService) cachePutGen(
+	tenantID, accountID string, gen uint64, key string, result *MessageListResult,
+) {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	if s.cacheGen[tenantID+"|"+accountID] != gen {
+		return
+	}
+	s.cachePutLocked(key, result)
+}
+
 func (s *MessageService) cachePut(key string, result *MessageListResult) {
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
+	s.cachePutLocked(key, result)
+}
+
+func (s *MessageService) cachePutLocked(key string, result *MessageListResult) {
 	if len(s.cache) >= messageCacheMaxEntries {
 		now := time.Now()
 		for k, entry := range s.cache {
@@ -100,6 +124,10 @@ func (s *MessageService) invalidateMessageCache(tenantID, accountID string) {
 	prefix := tenantID + "|" + accountID + "|"
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
+	if s.cacheGen == nil {
+		s.cacheGen = make(map[string]uint64)
+	}
+	s.cacheGen[tenantID+"|"+accountID]++
 	for key := range s.cache {
 		if len(key) >= len(prefix) && key[:len(prefix)] == prefix {
 			delete(s.cache, key)

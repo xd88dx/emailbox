@@ -39,8 +39,21 @@ func BulkBody() echo.MiddlewareFunc { return echomw.BodyLimit(BulkBodyLimit) }
 // 导入接口以 /import 结尾、导出接口以 /export 结尾，批量操作形如 .../batch/<action>。
 // 导出按 ID 选中 5000 个账号时，光 UUID 列表就有 ~180KB，同样超出全局上限。
 func IsBulkPath(path string) bool {
-	return strings.HasSuffix(path, "/import") || strings.HasSuffix(path, "/export") ||
-		strings.Contains(path, "/batch/")
+	// 与路由上挂 BulkBody() 的端点一一对应。漏一个方向是无上限读入内存，
+	// 漏另一个方向是大请求必 413——两边都出过事，所以这里逐个列明后缀，
+	// 不再用 /batch/ 这类宽泛包含猜。
+	for _, suffix := range []string{
+		"/import", "/export",
+		"/batch/move", "/batch/status", "/batch/proxy",
+		"/batch/delete", "/batch/read", "/batch/delete-invalid",
+		"/jobs/token-refresh", "/jobs/account-check", "/jobs/unread-check",
+		"/webhooks/waffo",
+	} {
+		if strings.HasSuffix(path, suffix) {
+			return true
+		}
+	}
+	return false
 }
 
 type Handlers struct {
@@ -90,7 +103,7 @@ func SetupRoutes(
 	// 保留旧回调地址，已配置的 Microsoft 应用可平滑迁移到通用地址。
 	v1.GET("/oauth/microsoft/callback", h.OAuth.Callback)
 	// Waffo 回调在认证组外，依靠 RSA 签名、Store ID、环境与事件去重校验。
-	v1.POST("/webhooks/waffo", h.Billing.Webhook)
+	v1.POST("/webhooks/waffo", h.Billing.Webhook, BulkBody())
 	protected := v1.Group("", auth.Require)
 	protected.POST("/auth/logout", h.Auth.Logout)
 	protected.GET("/auth/session", h.Auth.Session)
@@ -184,7 +197,7 @@ func mountMailRoutes(m *echo.Group, h Handlers, exportLimiter echo.MiddlewareFun
 	m.POST("/accounts/batch/delete", h.Account.BatchDelete, middleware.Require(model.PermissionAccountDelete), BulkBody())
 	m.POST("/accounts/batch/read", h.MailJob.SubmitMarkRead, middleware.Require(model.PermissionMessageWrite), BulkBody())
 	// 按「当前失效」这个条件删除，而不是按前端传来的 ID 列表：见 HealthService.DeleteInvalid。
-	m.POST("/accounts/batch/delete-invalid", h.Health.DeleteInvalid, middleware.Require(model.PermissionAccountDelete))
+	m.POST("/accounts/batch/delete-invalid", h.Health.DeleteInvalid, middleware.Require(model.PermissionAccountDelete), BulkBody())
 
 	// 邮件读写。这些端点每一个都会打上游，耗时以秒计——
 	// 批量操作因此限制在 200 封以内，更多的走 P4 的任务系统。

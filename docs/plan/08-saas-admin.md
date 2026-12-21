@@ -113,7 +113,7 @@ CREATE INDEX idx_users_platform_role ON users(platform_role) WHERE platform_role
 | 禁用 / 启用 | `users.status = 'disabled'`；**禁用时必须同时删除该用户全部 sessions**，否则已登录会话仍然有效 |
 | 授予 / 撤销管理员 | 修改 `platform_role`；不能撤销最后一个管理员 |
 | 重置密码 | 生成临时密码返回给管理员（一次性显示），并清空该用户全部会话 |
-| 调整配额 | 覆盖该租户的配额值，见 §4 |
+| 调整配额 | 给该租户分配另一档套餐（无逐租户覆盖值，见 §4） |
 | 删除用户 | 软删除 user + 级联软删其个人租户下的邮箱账号；二次确认 |
 
 `users` 表已有 `status TEXT CHECK (status IN ('active','disabled'))`（模板 `000001_init` 自带），
@@ -122,7 +122,7 @@ CREATE INDEX idx_users_platform_role ON users(platform_role) WHERE platform_role
 
 ## 4. 配额体系与套餐来源
 
-本节定义额度计算与管理员覆盖；订阅价格、Waffo 产品同步、订阅状态机和支付 Webhook 见
+本节定义额度计算与管理员分配套餐；订阅价格、Waffo 产品同步、订阅状态机和支付 Webhook 见
 [09-billing.md](09-billing.md)。`tenant_quotas` 仍是 `pkg/quota` 读取生效额度的唯一入口，
 订阅只是套餐来源之一。
 
@@ -137,6 +137,7 @@ CREATE TABLE plans (
     max_accounts        INTEGER NOT NULL DEFAULT 50,    -- -1 表示不限
     max_groups          INTEGER NOT NULL DEFAULT 20,
     daily_mail_fetch    INTEGER NOT NULL DEFAULT 2000,
+    daily_translate     INTEGER NOT NULL DEFAULT 200,   -- 000025，每日翻译次数
     created_at          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -155,7 +156,7 @@ CREATE TABLE tenant_quotas (
 CREATE TABLE usage_counters (
     tenant_id  TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
     day        TEXT NOT NULL,      -- YYYY-MM-DD，按 quota.DefaultTimezone 计算
-    metric     TEXT NOT NULL,      -- mail_fetch（有上限）| token_refresh（只记账）
+    metric     TEXT NOT NULL,      -- mail_fetch / translate（有上限）| token_refresh（只记账）
     count      INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (tenant_id, day, metric)
 );
@@ -175,9 +176,9 @@ CREATE INDEX idx_usage_counters_day ON usage_counters(day);
 
 ```go
 // pkg/quota/quota.go —— 无状态，只读配置
-type Limits struct { MaxAccounts, MaxGroups, DailyMailFetch int }
+type Limits struct { MaxAccounts, MaxGroups, DailyMailFetch, DailyTranslate int }
 
-// 生效值 = COALESCE(tenant_quotas.<col>, plans.<col>)；-1 视为不限
+// 生效值直接取所挂套餐的额度（000022 已删逐租户覆盖列）；-1 视为不限
 func (s *Service) Effective(ctx, tenantID) (Limits, error)
 
 // 计数类：实时 COUNT（账号数、分组数——量小，不需要缓存）
@@ -192,6 +193,12 @@ func (s *Service) CheckAndConsume(ctx, tenantID, metric string, n int) error
 | `max_accounts` | `AccountService.Create` / `Import` | 单个创建 → 403 `QUOTA_EXCEEDED`；**导入 → 超额部分计入 `skipped`，已导入的保留**，响应里明确告知「因配额限制跳过 N 个」 |
 | `max_groups` | `GroupService.Create` | 403 |
 | `daily_mail_fetch` | `MessageService` 每次走远端前 | 403，文案提示明日重置或联系管理员 |
+| `daily_translate` | `TranslationService` 调翻译引擎前（metric `translate`） | 403，超额时不产生远端请求 |
+
+四项额度即 `max_accounts` / `max_groups` / `daily_mail_fetch` / `daily_translate`；
+按天计数的 metric 名为 `mail_fetch` / `translate`（另有只记账的 `token_refresh`），
+常量在 `pkg/model/quota.go`。套餐与订阅的读取要 `tenant:read` 权限，
+API Key 的虚拟角色只有邮件三项只读权限，因此**读不到套餐 / 订阅**（见 09 文档 §6.2）。
 
 **取件额度对所有来源一视同仁**（网页 / API Key / 管理员共用同一个计数器与同一条上限）。
 只对 API 设限是行不通的：会话 Cookie 同样能写进脚本，那等于留下「逆向网页就能绕开」的口子。

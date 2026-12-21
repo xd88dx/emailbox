@@ -224,9 +224,11 @@ func (c *Client) detailBatch(
 	}
 	var raw graphMessage
 	var attachments []mailer.AttachmentMeta
+	seenMessage := false
 	for _, resp := range payload.Responses {
 		switch resp.ID {
 		case "0":
+			seenMessage = true
 			if resp.Status < 200 || resp.Status >= 300 {
 				return nil, classifyAPIError(resp.Status, resp.Body), true
 			}
@@ -246,6 +248,10 @@ func (c *Client) detailBatch(
 				}
 			}
 		}
+	}
+	if !seenMessage {
+		// 必需子响应缺失时不能返回空详情冒充成功，回退串行再取一次。
+		return nil, nil, false
 	}
 	detail := buildGraphDetail(raw, folder)
 	if raw.HasAttachments {

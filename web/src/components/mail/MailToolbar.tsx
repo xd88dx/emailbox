@@ -231,7 +231,13 @@ export function MailToolbar({
         variant="secondary-destructive"
         icon={Trash}
         disabled={none || pending}
-        onClick={() => act(() => mailApi.batchDelete(tenantID, ids))}
+        onClick={() => {
+          // 批量删账号连带清除凭据、不可恢复，必须二次确认并说清条数。
+          if (!window.confirm(`删除选中的 ${ids.length} 个邮箱账号？其凭据将被清除，无法恢复。`)) {
+            return;
+          }
+          act(() => mailApi.batchDelete(tenantID, ids));
+        }}
       >
         删除
       </Button>

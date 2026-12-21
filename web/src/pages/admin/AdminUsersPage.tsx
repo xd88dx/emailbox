@@ -1,6 +1,7 @@
 import { Button } from "@cloudflare/kumo/components/button";
 import { Input } from "@cloudflare/kumo/components/input";
 import { LayerCard } from "@cloudflare/kumo/components/layer-card";
+import { Pagination } from "@cloudflare/kumo/components/pagination";
 import { Select } from "@cloudflare/kumo/components/select";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -32,6 +33,10 @@ export default function AdminUsersPage() {
   const [status, setStatus] = useState("");
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [total, setTotal] = useState(0);
+  // 后端分页接口现成（page 参数），此前前端不传也不渲染翻页，
+  // 用户超过一页后后面的用户在界面上根本不存在。
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(50);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [reloadToken, setReloadToken] = useState(0);
@@ -51,12 +56,13 @@ export default function AdminUsersPage() {
     void (async () => {
       try {
         const resp = await adminApi.users(
-          { q: debouncedQuery || undefined, status: status || undefined },
+          { q: debouncedQuery || undefined, status: status || undefined, page },
           controller.signal,
         );
         if (ignore) return;
         setUsers(resp.data.items);
         setTotal(resp.data.pagination.total);
+        if (resp.data.pagination.limit > 0) setPerPage(resp.data.pagination.limit);
         setLoadError("");
       } catch (e) {
         if (!ignore) setLoadError(e instanceof Error ? e.message : "加载失败");
@@ -68,7 +74,7 @@ export default function AdminUsersPage() {
       ignore = true;
       controller.abort();
     };
-  }, [debouncedQuery, status, reloadToken]);
+  }, [debouncedQuery, status, page, reloadToken]);
 
   const act = (fn: () => Promise<unknown>) =>
     void run(async () => {
@@ -83,7 +89,10 @@ export default function AdminUsersPage() {
           className="w-48"
           placeholder="搜索用户名或邮箱"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setPage(1);
+          }}
         />
         {/* 用 items 而不是 <Select.Option> 子元素：后者在 value="" 时选不中，
             下拉框会显示成一片空白，看起来像坏了。 */}
@@ -97,7 +106,10 @@ export default function AdminUsersPage() {
             { label: "已停用", value: "disabled" },
           ]}
           value={status}
-          onValueChange={(v: string | null) => setStatus(v ?? "")}
+          onValueChange={(v: string | null) => {
+            setStatus(v ?? "");
+            setPage(1);
+          }}
         />
       </div>
 
@@ -254,6 +266,17 @@ export default function AdminUsersPage() {
             </div>
           ))}
         </div>
+        {total > perPage && (
+          <div className="flex items-center gap-3 border-t border-kumo-line px-4 py-2">
+            <Pagination page={page} setPage={setPage} perPage={perPage} totalCount={total}>
+              <span className="whitespace-nowrap text-xs text-kumo-subtle tabular-nums">
+                第 {(page - 1) * perPage + 1}–{Math.min(page * perPage, total)} 条，共 {total} 条
+              </span>
+              <Pagination.Separator />
+              <Pagination.Controls />
+            </Pagination>
+          </div>
+        )}
       </LayerCard>
 
       {planTarget && (

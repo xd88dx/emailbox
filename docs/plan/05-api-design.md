@@ -4,8 +4,9 @@
 
 - 前缀：`/api/v1`
 - 响应体一律 `{code, data, message}`（AGENTS.md §5.1）；分页用 `{items, pagination}`
-- 方法：只用 `GET / POST / PATCH / DELETE`（**不用 PUT**——`main.go` 的 CORS
-  `AllowMethods` 目前不含 PUT，且与模板现有风格一致）
+- 方法：以 `GET / POST / PATCH / DELETE` 为主；唯一例外是管理员分配套餐
+  `PUT /admin/tenants/:tenantID/plan`（§10.3）。CORS 的 `AllowMethods`
+  不含 PUT，跨源调用该端点会被浏览器拦下——它只供同源后台使用
 - 租户作用域：挂在模板已有的 `t := protected.Group("/tenants/:tenantID", tenant.Member)` 下，
   权限用 `middleware.Require(model.PermissionXxx)` 声明
 - 批量操作统一用 `POST .../batch/<action>`，请求体带 `account_ids: []string`，
@@ -253,7 +254,7 @@ POST /mail/accounts/export         权限 account:secret
 实施细节：
 
 - `scope=group` 只导这些分组下的直属账号（分组已经是平的一层，没有子树可展开）
-- 限流按**用户**而不是 IP（10 次/分钟）：同一出口 IP 后面可能有几十个用户，
+- 限流按**用户**而不是 IP（0.17 次/秒 ≈ 10 次/分钟，burst 3）：同一出口 IP 后面可能有几十个用户，
   按 IP 限会互相误伤；而攻击者拿到会话后换 IP 是零成本的，按 IP 也拦不住
 - 单次上限 `MaxExportAccounts = 20000`，超出提示按分组分批
 - 没有可用凭据的账号直接跳过：导出来也无法再导入，不如不占一行
@@ -264,13 +265,25 @@ POST /mail/accounts/export         权限 account:secret
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
-| GET | `/mail/accounts/:accountID/messages` | message:read | `folder=inbox\|junkemail\|deleteditems\|all`，`skip`、`top`（≤50）、`refresh=true` 强制走远端 |
+| GET | `/mail/accounts/:accountID/messages` | message:read | 查询参数只有 `folder`、`skip`、`top`、`refresh`，见下方说明 |
 | GET | `/mail/accounts/:accountID/messages/:messageID` | message:read | `folder`、`id_mode` 必须透传 |
 | GET | `.../messages/:messageID/attachments/:attachmentID` | message:read | 二进制流下载 |
 | GET | `.../messages/:messageID/attachments.zip` | message:read | 全部附件打包 |
 | POST | `.../messages/:messageID/translate/stream` | message:read | SSE 翻译正文;`folder`、`id_mode` 必须透传。API Key 一律 403 |
-| POST | `.../messages/read` | message:write | `{items:[{id, folder, id_mode}]}` 批量标已读 |
-| POST | `.../messages/delete` | message:write | 同上，批量永久删除 |
+| POST | `.../messages/read` | message:write | `{items:[{id, folder, id_mode}]}` 批量标已读，单次 ≤200 封 |
+| POST | `.../messages/delete` | message:write | `{items:[...], mode:"move\|purge"}` 批量删除，单次 ≤200 封；双模式语义见下 |
+
+列表查询参数（`handler.MessageHandler.List` 只读这四个，其余参数一律忽略）：
+`folder=inbox|junkemail|deleteditems|all`（缺省 `inbox`）、`skip`（负数按 0）、
+`top`（钳制到 1~50）、`refresh=1|true` 强制走远端（其余取值都不是强制）。
+**没有按主题/发件人/正文的筛选参数**——不存在 `subject_contains`、
+`from_contains`、`keyword` 这类参数，传了也不会生效；要找信只能翻页。
+列表项的 `body_preview` 只有 Graph 通道有值，IMAP 通道恒为空（04 文档 §5.5）。
+
+删除是双模式，由请求体 `mode` 决定（用户的「删除偏好」，前端存在本地并随请求带上）：
+`move`（默认，空值/非法值也回落到它）先标已读再移入已删除邮件夹，在已删除里再删
+则真删；`purge` 直接真删、不经过已删除。Graph 与 IMAP 的对应实现见 04 文档
+§4.2 / §5.7——注意 Graph 两种模式都不用 `DELETE /me/messages/{id}`。
 
 响应里必须回传 `channel`（本次实际走通的通道），前端据此显示实际走通的链路。
 
@@ -284,12 +297,6 @@ POST /mail/accounts/export         权限 account:secret
 本身不扣 `daily_mail_fetch`。API Key 被 `middleware.DenyAPIKey` 明确拒绝:Key 是
 只读且零成本的脚本通道,翻译要调用付费外部服务。该端点**不登记**进 `APIEndpoints`,
 `/llms.txt` 不会给出一个必然 403 的接口。
-
-> 响应里还有一个 `source` 字段，恒为 `remote`。它是给已删除的「本地邮件保留」
-> 预留的位置（那些能力已移出范围，见 [README](README.md)），现在没有第二个取值。
-
-**筛选参数**：
-`subject_contains`、`from_contains`、`keyword`（在正文里搜，会触发详情补齐，代价高，需限流）。
 
 ## 6. Token 刷新与任务
 
@@ -432,14 +439,19 @@ refresh token 都不会出现在业务接口响应里。换到令牌后先调用
 
 ## 9. 限流
 
+全站只有两个限流器（都在 `api/routes.go` 的 `SetupRoutes` 里装配）：
+
 | 范围 | 策略 |
 |---|---|
-| `/auth/register`、`/auth/login` | 模板已有：0.2 次/秒，burst 10，按 IP |
-| 批量导入 / 导出 | 按用户，10 次/分钟 |
-| 邮件拉取（`refresh=true`） | 按账号，6 次/分钟（保护上游，避免被微软风控） |
-| `keyword=` 正文搜索 | 按用户，10 次/分钟 |
+| `/auth/register`、`/auth/login` | 0.2 次/秒（约 12 次/分钟），burst 10，按 IP（默认标识提取） |
+| `POST /mail/accounts/export`（用户侧与管理员侧同一实例） | 0.17 次/秒（约 10 次/分钟），burst 3，按用户（`IdentifierExtractor` 取 `user_id`） |
 
-模板已用 `echomw.RateLimiterWithConfig` + 自定义 `DenyHandler` 返回统一响应格式，
+其余端点**没有限流**：批量导入、邮件拉取（含 `refresh=true`）、分组代理明文
+（§3 说明了为什么）都不限流，防滥用靠的是配额（§11）、请求体上限与
+单次批量条数上限（如邮件批量操作 ≤200 封）。也不存在正文搜索端点或参数。
+
+两个限流器都用 `echomw.RateLimiterWithConfig` + 自定义 `DenyHandler`
+返回统一响应格式（429 + `{code:1, message}`），内存存储、条目 15 分钟过期。
 新增限流器沿用同一写法。注意内存限流器在多实例下不共享；
 若上线多实例，需要换成基于数据库或 Redis 的实现——不过多实例本身也在
 「明确不做的事」里（见 [README](README.md)）。

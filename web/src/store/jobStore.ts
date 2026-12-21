@@ -169,12 +169,30 @@ export const useJobStore = create<JobState>((set, get) => {
       if (source) return;
 
       const connect = () => {
+        // 连续失败计数：网络抖动时 EventSource 会自己重连，但会话失效
+        // （401/403）或任务不存在时它只会一遍遍撞同一堵墙。任何事件
+        // 到达都清零；连续失败到上限就关连接并把错误写给界面。
+        let consecutiveErrors = 0;
+        const fail = (message: string) => {
+          closeSource();
+          flushPending({ error: message });
+        };
+        const parse = <T>(data: string): T | null => {
+          try {
+            return JSON.parse(data) as T;
+          } catch {
+            // 解析失败说明流内容已经不可信，继续听只会丢事件装没事。
+            fail("任务事件解析失败，已停止监听");
+            return null;
+          }
+        };
         const url = jobApi.streamURL(tenant, jobID, lastSeq || undefined);
         // withCredentials 让 EventSource 带上会话 Cookie；
         // 少了它，跨域部署时这个流会直接 401。
         source = new EventSource(url, { withCredentials: true });
 
         const remember = (event: MessageEvent) => {
+          consecutiveErrors = 0;
           const seq = Number(event.lastEventId);
           if (Number.isFinite(seq) && seq > 0) lastSeq = seq;
         };
@@ -188,7 +206,8 @@ export const useJobStore = create<JobState>((set, get) => {
         source.addEventListener("progress", (event) => {
           const message = event as MessageEvent;
           remember(message);
-          const payload = JSON.parse(message.data) as ProgressPayload;
+          const payload = parse<ProgressPayload>(message.data);
+          if (!payload) return;
           pending.status = "running";
           // progress 只保留最新一份，中间值没人看。
           pending.progress = {
@@ -204,7 +223,8 @@ export const useJobStore = create<JobState>((set, get) => {
         source.addEventListener("item", (event) => {
           const message = event as MessageEvent;
           remember(message);
-          const payload = JSON.parse(message.data) as ItemPayload;
+          const payload = parse<ItemPayload>(message.data);
+          if (!payload) return;
           pending.items.push({
             accountID: payload.account_id,
             email: payload.email,
@@ -219,7 +239,8 @@ export const useJobStore = create<JobState>((set, get) => {
         source.addEventListener("finished", (event) => {
           const message = event as MessageEvent;
           remember(message);
-          const payload = JSON.parse(message.data) as FinishedPayload;
+          const payload = parse<FinishedPayload>(message.data);
+          if (!payload) return;
           // 结束事件立即刷：最后一批 item 和终态同帧落下，
           // 依赖 status 变化重取统计的 effect 也不会多等 100ms。
           flushPending({
@@ -238,10 +259,18 @@ export const useJobStore = create<JobState>((set, get) => {
         });
 
         source.onerror = () => {
-          // EventSource 自己会重连，且会带上 Last-Event-ID。这里只在任务已经
-          // 结束时收手——否则一个已经终结的任务会让浏览器无限重连下去。
           const status = get().status;
-          if (status && isTerminal(status)) closeSource();
+          if (status && isTerminal(status)) {
+            closeSource();
+            return;
+          }
+          // readyState=CLOSED 表示浏览器已放弃（401/403/404 等 HTTP 错误
+          // 不会触发自动重连）；CONNECTING 是网络层重连中，给它几次机会，
+          // 超限同样关掉并报错，而不是无限重连下去。
+          consecutiveErrors += 1;
+          if (source?.readyState === EventSource.CLOSED || consecutiveErrors > 5) {
+            fail("任务事件连接已断开（会话可能已失效），已停止监听");
+          }
         };
       };
 

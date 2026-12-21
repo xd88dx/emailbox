@@ -193,14 +193,21 @@ func (h *MessageHandler) AttachmentsZip(c *echo.Context) error {
 	defer func() { _ = writer.Close() }()
 
 	used := make(map[string]int, len(detail.Attachments))
-	for _, meta := range detail.Attachments {
+	var totalBytes int64
+	for i, meta := range detail.Attachments {
+		// 条目数与总大小上限：附件名与内容都来自上游，不设限时
+		// 一封构造信能让服务端无限往响应里写数据。
+		if i >= 100 || totalBytes > 200<<20 {
+			break
+		}
 		att, err := h.service.Attachment(ctx, tenantID, accountID, folder, messageID, idMode, meta.ID)
 		if err != nil {
 			// 响应头已经发出去了，这里不能再改状态码。跳过取不到的那个，
 			// 其余附件照样打包——半个压缩包比一个 500 有用。
 			continue
 		}
-		entry, err := writer.Create(uniqueName(used, att.Name))
+		totalBytes += int64(len(att.Content))
+		entry, err := writer.Create(uniqueName(used, safeZipEntryName(att.Name)))
 		if err != nil {
 			return nil
 		}
@@ -209,6 +216,26 @@ func (h *MessageHandler) AttachmentsZip(c *echo.Context) error {
 		}
 	}
 	return nil
+}
+
+// safeZipEntryName 把附件名净化成安全的 ZIP 条目名。
+// Graph 透传的附件名可含 ../../ 这类路径，解压端若不校验即 Zip Slip；
+// 这里只保留基名并去掉控制字符，条目永远落在压缩包根目录。
+func safeZipEntryName(name string) string {
+	name = strings.ReplaceAll(name, "\\", "/")
+	if i := strings.LastIndex(name, "/"); i >= 0 {
+		name = name[i+1:]
+	}
+	name = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, strings.TrimSpace(name))
+	if name == "" || name == "." || name == ".." {
+		return "attachment"
+	}
+	return name
 }
 
 // uniqueName 处理同名附件：一封信里出现两个 image.png 时，ZIP 里会互相覆盖。

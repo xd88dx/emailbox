@@ -45,13 +45,21 @@
 日后若要重新纳入，按新需求重写设计，不要去翻历史版本，也不要指望库里还留着位置：
 
 - 邮件转发（SMTP / Telegram / 企业微信）与转发去重历史
-- cron 调度器（定时刷新、转发轮询、日志归档）
+- 通用 cron 调度器（转发轮询、日志归档等任意定时任务框架）。例外：分组级
+  **定时令牌刷新已实现并上线**——`pkg/service/refresh_scheduler.go` 每分钟扫描
+  到期分组并提交刷新任务（分组间隔字段见迁移 `000017_group_refresh_schedule`，
+  服务启动时在 `pkg/server` 拉起）；用户级收信检查自动刷新偏好见迁移
+  `000026_auto_refresh`。两者都是写死的专用调度，不是通用 cron
 - 租户键值设置表 `tenant_settings` 与 `/mail/settings` 接口
 - 邮件分享链接与公开只读页
 - 本地邮件保留（`mail_retained_messages`）
 - 临时邮箱、项目账号领取、邀请码 / 邮箱验证、WebDAV 备份、多实例、浏览器扩展
 
-订阅计费不再属于排除项，按 [09-billing.md](09-billing.md) 的 Waffo 直连方案实施；当前仍处于设计阶段。
+订阅计费不再属于排除项，且已按 [09-billing.md](09-billing.md) 的 Waffo 直连方案
+实施上线：迁移 `000020_billing` 建表，`pkg/service/billing_*.go` 实现结账、
+定价、Webhook 与对账，公开定价接口 `GET /api/v1/pricing` 与
+`POST /api/v1/webhooks/waffo` 已挂载。支付开关在后台「套餐」页，
+`billing_settings.enabled` 默认关闭，未配置 Waffo 凭据时支付不可用、服务照常启动。
 
 当初为它们预埋的字段、权限常量、路由与配置项已于 2026-08-25 随 `000006_drop_unused`
 清理干净。删除的动机不只是省几列：`plans` 的三个 `allow_*` 开关在后台是可点的，

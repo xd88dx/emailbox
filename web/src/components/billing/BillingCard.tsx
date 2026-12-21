@@ -1,7 +1,7 @@
 import { Badge } from "@cloudflare/kumo/components/badge";
 import { Button } from "@cloudflare/kumo/components/button";
 import { LayerCard } from "@cloudflare/kumo/components/layer-card";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { tenantApi, type BillingPlanPrice, type BillingSubscription } from "@/api/tenant";
 import { useAsyncAction } from "@/lib/useAsyncAction";
@@ -42,6 +42,7 @@ export function BillingCard({
   const [subscription, setSubscription] = useState<BillingSubscription | null>(null);
   const [loaded, setLoaded] = useState(false);
   const { error, pending, run } = useAsyncAction();
+  const intentRef = useRef<{ priceID: string; key: string } | null>(null);
 
   // 取订阅走对账接口：Webhook 到不了（本地开发、回调丢失）时，付完款回到这一页
   // 也能看到新套餐。套餐变了就让用量页重取配额；再次对账时 changed 为 false，不会来回触发。
@@ -69,14 +70,19 @@ export function BillingCard({
   const current = subscription && BLOCKING.includes(subscription.status) ? subscription : null;
   if (!loaded || (prices.length === 0 && !current)) return null;
 
-  // 每次点击一个新键；连点由 useAsyncAction 的在途锁挡住。
-  // 同一个键重发（网络重试）时服务端复用会话，不会建出第二个结账。
+  // 幂等键按购买意图复用：同一次意图内失败重试必须同键，服务端才
+  // 能复用已建的结账会话；每次点击换新键的话，网络超时后重试会
+  // 建出第二个结账。换价格或成功跳转后才换键。
   const checkout = (priceID: string) =>
     void run(async () => {
+      if (intentRef.current?.priceID !== priceID) {
+        intentRef.current = { priceID, key: crypto.randomUUID() };
+      }
       const resp = await tenantApi.checkout(tenantID, {
         plan_price_id: priceID,
-        idempotency_key: crypto.randomUUID(),
+        idempotency_key: intentRef.current.key,
       });
+      intentRef.current = null;
       // 同页跳转而不是 window.open：await 之后的 open 已不算用户手势，会被拦截。
       // 付款完成后 Waffo 的「完成」按钮会带用户回到这里。
       navigate(resp.data.checkout_url);
