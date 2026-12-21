@@ -7,6 +7,7 @@ import { PencilSimple, Tray } from "@phosphor-icons/react";
 import { memo, useEffect, useRef } from "react";
 import type { AccountStatus, MailAccount } from "@/api/mail";
 import type { RecentItem } from "@/store/jobStore";
+import { displayUnreadCount, type DefaultFolder } from "@/lib/mailPrefs";
 import { useSelectionStore } from "@/store/selectionStore";
 import { EmptyState } from "./EmptyState";
 import { StatusDot } from "./StatusDot";
@@ -58,6 +59,8 @@ interface AccountListProps {
   // 未读数是否采信 checkResults 里的实时快照。任务结束后应改回库里的值，
   // 否则「已读/删除后未读数减少」会被旧快照盖住。
   unreadFromCheck?: boolean;
+  // 角标口径与本机信箱偏好一致：all = 收件箱+垃圾箱，inbox = 只看收件箱。
+  unreadScope: DefaultFolder;
 }
 
 export function AccountList({
@@ -74,6 +77,7 @@ export function AccountList({
   onPerPageChange,
   checkResults,
   unreadFromCheck = false,
+  unreadScope,
 }: AccountListProps) {
   const selected = useSelectionStore((s) => s.selected);
   const selectPage = useSelectionStore((s) => s.selectPage);
@@ -133,6 +137,7 @@ export function AccountList({
                 onEdit={onEdit}
                 check={checkResults?.[account.id]}
                 unreadFromCheck={unreadFromCheck}
+                unreadScope={unreadScope}
               />
             )}
           />
@@ -189,6 +194,7 @@ const AccountRow = memo(function AccountRow({
   onEdit,
   check,
   unreadFromCheck,
+  unreadScope,
 }: {
   account: MailAccount;
   active: boolean;
@@ -197,6 +203,7 @@ const AccountRow = memo(function AccountRow({
   onEdit: (account: MailAccount) => void;
   check?: RecentItem;
   unreadFromCheck: boolean;
+  unreadScope: DefaultFolder;
 }) {
   // 只订阅这一行的选中状态，避免勾选任何一行都让整张列表重渲染。
   const checked = useSelectionStore((s) => s.selected.has(account.id));
@@ -219,14 +226,25 @@ const AccountRow = memo(function AccountRow({
   const toggle = useSelectionStore((s) => s.toggle);
   // 任务运行中采信实时快照（列表还没重取，库里的值反而是旧的）；
   // 任务结束后库里的值才是最新的，继续用快照会把刚减少的未读数盖回去。
-  const displayUnread = (unreadFromCheck ? check?.unread : undefined) ?? account.unread_count;
+  // 快照与库里都是收件箱、垃圾箱两个原始数，显示时按本机偏好取口径。
+  const displayUnread =
+    unreadFromCheck && check?.unread !== undefined
+      ? displayUnreadCount({ inbox: check.unread, junk: check.unreadJunk ?? 0 }, unreadScope)
+      : displayUnreadCount(
+          { inbox: account.unread_count, junk: account.junk_unread_count },
+          unreadScope,
+        );
   const checkFailed = check?.status === "failed";
   // 绿点表达「查过,确实没有未读」。不能只看 displayUnread === 0:unread_count
   // 的默认值同样是 0,从没检查过的账号会被误标成「已检查无新邮件」。
   // unread_checked_at 由收信检查与列表刷新写回,是这个 0 来自检查的凭据——
   // 之前只认本轮任务的结果,页面重开后历史检查过的账号就失去了绿点。
+  // 判断也按当前口径：选收件箱时垃圾箱有未读不影响绿点，选已收信时影响。
   const checkedNoMail =
-    (check?.status === "success" && check.unread === 0) ||
+    (check?.status === "success" &&
+      check.unread !== undefined &&
+      displayUnreadCount({ inbox: check.unread, junk: check.unreadJunk ?? 0 }, unreadScope) ===
+        0) ||
     (displayUnread === 0 && account.unread_checked_at !== null);
 
   return (

@@ -225,6 +225,126 @@ WHERE tenant_id = sqlc.arg(tenant_id)
 ORDER BY (unread_count > 0) DESC, last_refresh_at DESC, id
 LIMIT sqlc.arg(row_limit) OFFSET sqlc.arg(row_offset);
 
+-- name: ListMailAccountsPageBySortOrderAscAll :many
+SELECT * FROM mail_accounts
+WHERE tenant_id = sqlc.arg(tenant_id)
+  AND deleted_at IS NULL
+  AND (sqlc.narg(status) IS NULL OR status = sqlc.narg(status))
+  AND (sqlc.narg(refresh_status) IS NULL OR last_refresh_status = sqlc.narg(refresh_status))
+  AND (sqlc.narg(health_status) IS NULL OR health_status = sqlc.narg(health_status))
+  AND (sqlc.narg(provider) IS NULL OR provider = sqlc.narg(provider))
+  AND (sqlc.narg(group_id) IS NULL OR group_id = sqlc.narg(group_id))
+  AND (sqlc.narg(q) IS NULL
+       OR instr(email_normalized, sqlc.narg(q)) > 0
+       OR instr(lower(remark), sqlc.narg(q)) > 0)
+ORDER BY ((unread_count + junk_unread_count) > 0) DESC, sort_order ASC, id
+LIMIT sqlc.arg(row_limit) OFFSET sqlc.arg(row_offset);
+
+-- name: ListMailAccountsPageBySortOrderDescAll :many
+SELECT * FROM mail_accounts
+WHERE tenant_id = sqlc.arg(tenant_id)
+  AND deleted_at IS NULL
+  AND (sqlc.narg(status) IS NULL OR status = sqlc.narg(status))
+  AND (sqlc.narg(refresh_status) IS NULL OR last_refresh_status = sqlc.narg(refresh_status))
+  AND (sqlc.narg(health_status) IS NULL OR health_status = sqlc.narg(health_status))
+  AND (sqlc.narg(provider) IS NULL OR provider = sqlc.narg(provider))
+  AND (sqlc.narg(group_id) IS NULL OR group_id = sqlc.narg(group_id))
+  AND (sqlc.narg(q) IS NULL
+       OR instr(email_normalized, sqlc.narg(q)) > 0
+       OR instr(lower(remark), sqlc.narg(q)) > 0)
+ORDER BY ((unread_count + junk_unread_count) > 0) DESC, sort_order DESC, id
+LIMIT sqlc.arg(row_limit) OFFSET sqlc.arg(row_offset);
+
+-- name: ListMailAccountsPageByEmailAscAll :many
+SELECT * FROM mail_accounts
+WHERE tenant_id = sqlc.arg(tenant_id)
+  AND deleted_at IS NULL
+  AND (sqlc.narg(status) IS NULL OR status = sqlc.narg(status))
+  AND (sqlc.narg(refresh_status) IS NULL OR last_refresh_status = sqlc.narg(refresh_status))
+  AND (sqlc.narg(health_status) IS NULL OR health_status = sqlc.narg(health_status))
+  AND (sqlc.narg(provider) IS NULL OR provider = sqlc.narg(provider))
+  AND (sqlc.narg(group_id) IS NULL OR group_id = sqlc.narg(group_id))
+  AND (sqlc.narg(q) IS NULL
+       OR instr(email_normalized, sqlc.narg(q)) > 0
+       OR instr(lower(remark), sqlc.narg(q)) > 0)
+ORDER BY ((unread_count + junk_unread_count) > 0) DESC, email_normalized ASC, id
+LIMIT sqlc.arg(row_limit) OFFSET sqlc.arg(row_offset);
+
+-- name: ListMailAccountsPageByEmailDescAll :many
+SELECT * FROM mail_accounts
+WHERE tenant_id = sqlc.arg(tenant_id)
+  AND deleted_at IS NULL
+  AND (sqlc.narg(status) IS NULL OR status = sqlc.narg(status))
+  AND (sqlc.narg(refresh_status) IS NULL OR last_refresh_status = sqlc.narg(refresh_status))
+  AND (sqlc.narg(health_status) IS NULL OR health_status = sqlc.narg(health_status))
+  AND (sqlc.narg(provider) IS NULL OR provider = sqlc.narg(provider))
+  AND (sqlc.narg(group_id) IS NULL OR group_id = sqlc.narg(group_id))
+  AND (sqlc.narg(q) IS NULL
+       OR instr(email_normalized, sqlc.narg(q)) > 0
+       OR instr(lower(remark), sqlc.narg(q)) > 0)
+ORDER BY ((unread_count + junk_unread_count) > 0) DESC, email_normalized DESC, id
+LIMIT sqlc.arg(row_limit) OFFSET sqlc.arg(row_offset);
+
+-- name: ListMailAccountsPageByCreatedAtAscAll :many
+SELECT * FROM mail_accounts
+WHERE tenant_id = sqlc.arg(tenant_id)
+  AND deleted_at IS NULL
+  AND (sqlc.narg(status) IS NULL OR status = sqlc.narg(status))
+  AND (sqlc.narg(refresh_status) IS NULL OR last_refresh_status = sqlc.narg(refresh_status))
+  AND (sqlc.narg(health_status) IS NULL OR health_status = sqlc.narg(health_status))
+  AND (sqlc.narg(provider) IS NULL OR provider = sqlc.narg(provider))
+  AND (sqlc.narg(group_id) IS NULL OR group_id = sqlc.narg(group_id))
+  AND (sqlc.narg(q) IS NULL
+       OR instr(email_normalized, sqlc.narg(q)) > 0
+       OR instr(lower(remark), sqlc.narg(q)) > 0)
+ORDER BY ((unread_count + junk_unread_count) > 0) DESC, created_at ASC, id
+LIMIT sqlc.arg(row_limit) OFFSET sqlc.arg(row_offset);
+
+-- name: ListMailAccountsPageByCreatedAtDescAll :many
+SELECT * FROM mail_accounts
+WHERE tenant_id = sqlc.arg(tenant_id)
+  AND deleted_at IS NULL
+  AND (sqlc.narg(status) IS NULL OR status = sqlc.narg(status))
+  AND (sqlc.narg(refresh_status) IS NULL OR last_refresh_status = sqlc.narg(refresh_status))
+  AND (sqlc.narg(health_status) IS NULL OR health_status = sqlc.narg(health_status))
+  AND (sqlc.narg(provider) IS NULL OR provider = sqlc.narg(provider))
+  AND (sqlc.narg(group_id) IS NULL OR group_id = sqlc.narg(group_id))
+  AND (sqlc.narg(q) IS NULL
+       OR instr(email_normalized, sqlc.narg(q)) > 0
+       OR instr(lower(remark), sqlc.narg(q)) > 0)
+ORDER BY ((unread_count + junk_unread_count) > 0) DESC, created_at DESC, id
+LIMIT sqlc.arg(row_limit) OFFSET sqlc.arg(row_offset);
+
+-- name: ListMailAccountsPageByLastRefreshAtAscAll :many
+SELECT * FROM mail_accounts
+WHERE tenant_id = sqlc.arg(tenant_id)
+  AND deleted_at IS NULL
+  AND (sqlc.narg(status) IS NULL OR status = sqlc.narg(status))
+  AND (sqlc.narg(refresh_status) IS NULL OR last_refresh_status = sqlc.narg(refresh_status))
+  AND (sqlc.narg(health_status) IS NULL OR health_status = sqlc.narg(health_status))
+  AND (sqlc.narg(provider) IS NULL OR provider = sqlc.narg(provider))
+  AND (sqlc.narg(group_id) IS NULL OR group_id = sqlc.narg(group_id))
+  AND (sqlc.narg(q) IS NULL
+       OR instr(email_normalized, sqlc.narg(q)) > 0
+       OR instr(lower(remark), sqlc.narg(q)) > 0)
+ORDER BY ((unread_count + junk_unread_count) > 0) DESC, last_refresh_at ASC, id
+LIMIT sqlc.arg(row_limit) OFFSET sqlc.arg(row_offset);
+
+-- name: ListMailAccountsPageByLastRefreshAtDescAll :many
+SELECT * FROM mail_accounts
+WHERE tenant_id = sqlc.arg(tenant_id)
+  AND deleted_at IS NULL
+  AND (sqlc.narg(status) IS NULL OR status = sqlc.narg(status))
+  AND (sqlc.narg(refresh_status) IS NULL OR last_refresh_status = sqlc.narg(refresh_status))
+  AND (sqlc.narg(health_status) IS NULL OR health_status = sqlc.narg(health_status))
+  AND (sqlc.narg(provider) IS NULL OR provider = sqlc.narg(provider))
+  AND (sqlc.narg(group_id) IS NULL OR group_id = sqlc.narg(group_id))
+  AND (sqlc.narg(q) IS NULL
+       OR instr(email_normalized, sqlc.narg(q)) > 0
+       OR instr(lower(remark), sqlc.narg(q)) > 0)
+ORDER BY ((unread_count + junk_unread_count) > 0) DESC, last_refresh_at DESC, id
+LIMIT sqlc.arg(row_limit) OFFSET sqlc.arg(row_offset);
+
 -- Hot path: clicking a group in the left pane. Skips every optional clause so
 -- idx_mail_accounts_group applies cleanly.
 -- name: UpdateMailAccountAuthChannel :execrows
@@ -336,20 +456,22 @@ SET last_refresh_at = CURRENT_TIMESTAMP,
     updated_at = CURRENT_TIMESTAMP
 WHERE tenant_id = ? AND id = ? AND deleted_at IS NULL;
 
--- Unread check writes only its own two columns: a full-row update would
+-- Unread check writes only its own columns (inbox + junk counts): a full-row update would
 -- overwrite a group/remark/proxy change the user is editing at the same time.
 -- name: UpdateMailAccountUnread :execrows
 UPDATE mail_accounts
-SET unread_count = ?,
+SET unread_count = sqlc.arg(unread_count),
+    junk_unread_count = sqlc.arg(junk_unread_count),
     unread_checked_at = CURRENT_TIMESTAMP,
     updated_at = CURRENT_TIMESTAMP
-WHERE tenant_id = ? AND id = ? AND deleted_at IS NULL;
+WHERE tenant_id = sqlc.arg(tenant_id) AND id = sqlc.arg(id) AND deleted_at IS NULL;
 
 -- Batch mark-read subtracts the messages that were unread when the client
 -- selected them. unread_checked_at is deliberately left alone: this number
 -- was not verified against the server, so the next check must still run.
 -- name: DecrementMailAccountUnread :execrows
 UPDATE mail_accounts
-SET unread_count = MAX(unread_count - sqlc.arg(amount), 0),
+SET unread_count = MAX(unread_count - sqlc.arg(inbox_amount), 0),
+    junk_unread_count = MAX(junk_unread_count - sqlc.arg(junk_amount), 0),
     updated_at = CURRENT_TIMESTAMP
 WHERE tenant_id = sqlc.arg(tenant_id) AND id = sqlc.arg(id) AND deleted_at IS NULL;

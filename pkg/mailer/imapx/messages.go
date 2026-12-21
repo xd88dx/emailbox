@@ -121,7 +121,7 @@ func (c *Client) List(
 	return result.Messages, err
 }
 
-// ListWithUnread 实现 mailer.UnreadLister：在同一次会话里顺带查收件箱未读数。
+// ListWithUnread 实现 mailer.UnreadLister：在同一次会话里顺带查未读数。
 //
 // 单独查未读要重新建连并鉴权，过代理时可能多出几秒；而这里本来就要
 // 建会话取列表，STATUS 只是一条只读元数据命令。
@@ -160,11 +160,11 @@ func (c *Client) list(
 		}()
 		// STATUS 要在 SELECT 之前发：RFC 3501 不建议对当前选中的邮箱用 STATUS。
 		// 查不到不影响列表——未读数只是一个缓存值，下一次检查仍会写回。
-		if withUnread && opt.Folder == mailer.FolderInbox {
-			if data, err := s.imap.Status("INBOX", &imap.StatusOptions{NumUnseen: true}).Wait(); err == nil &&
-				data.NumUnseen != nil {
-				count := int(*data.NumUnseen)
-				result.Unread = &count
+		// 不限定当前文件夹：返回的是收件箱+垃圾箱两个原始数，与正在看哪个
+		// 文件夹无关，service 决定何时要它（手动刷新收件箱/已收信时）。
+		if withUnread {
+			if counts, err := c.unreadCounts(s, cred); err == nil {
+				result.Unread = &counts
 			}
 		}
 		selectStart := time.Now()

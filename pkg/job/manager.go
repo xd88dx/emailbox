@@ -21,8 +21,10 @@ type Result struct {
 	Status    string
 	ErrorKind string
 	Message   string
-	// Unread 只在收信检查的成功项上出现:前端据此区分「无新邮件」和「有未读」。
-	Unread *int
+	// Unread / UnreadJunk 只在收信检查的成功项上出现:收件箱与垃圾箱未读数，
+	// 前端按本机偏好决定角标显示哪个口径。
+	Unread     *int
+	UnreadJunk *int
 }
 
 // Runner 执行单个 item。由业务侧实现（RefreshService），

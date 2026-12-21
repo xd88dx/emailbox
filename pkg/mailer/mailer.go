@@ -144,14 +144,23 @@ type ListOptions struct {
 	Top    int
 }
 
+// UnreadCounts 是收件箱与垃圾箱各自的未读数。
+//
+// 分开返回而不是给一个总数：列表角标按用户本机偏好显示（收件箱口径或
+// 「已收信」= 两者相加），偏好只在前端，协议层只负责把两个原始数查准。
+type UnreadCounts struct {
+	Inbox int
+	Junk  int
+}
+
 // ListResult 是一次列表拉取的结果。
 type ListResult struct {
 	Messages []Message
-	// Unread 是本次顺带查到的收件箱未读数。nil 表示这次没查，或没查到。
-	Unread *int
+	// Unread 是本次顺带查到的未读数（收件箱+垃圾箱分开）。nil 表示这次没查，或没查到。
+	Unread *UnreadCounts
 }
 
-// UnreadLister 是「拉列表时顺带查收件箱未读数」的可选能力。
+// UnreadLister 是「拉列表时顺带查未读数」的可选能力。
 //
 // 独立于 Client：单独的未读查询要重新建连、鉴权，过代理时尤其慢。
 // 只有手动刷新列表时 service 才用类型断言挑出实现了它的通道，
@@ -180,12 +189,12 @@ type TokenRefresher interface {
 	RefreshToken(ctx context.Context, cred Credential) error
 }
 
-// UnreadCounter 查询收件箱未读数。
+// UnreadCounter 查询收件箱与垃圾箱的未读数。
 //
-// 独立于 Client:它只需要一条元数据命令,不应强迫所有测试桩与通道都实现。
+// 独立于 Client:它只需要元数据命令,不应强迫所有测试桩与通道都实现。
 // Graph 与 IMAP 都实现了它,Chain 负责按通道转发。
 type UnreadCounter interface {
-	UnreadCount(ctx context.Context, cred Credential) (int, error)
+	UnreadCount(ctx context.Context, cred Credential) (UnreadCounts, error)
 }
 
 // AllReadMarker 把一个账号所有文件夹里的邮件标为已读。

@@ -130,10 +130,10 @@ func (c *Client) List(ctx context.Context, cred mailer.Credential, opt mailer.Li
 	return result.Messages, err
 }
 
-// ListWithUnread 实现 mailer.UnreadLister：在同一次会话里顺带取收件箱未读数。
+// ListWithUnread 实现 mailer.UnreadLister：在同一次会话里顺带取未读数。
 //
-// 未读是 Graph 维护的聚合值，消息列表里没有它，只能单独问一次
-// mailFolders/inbox；复用已有会话，不额外换令牌。
+// 未读是 Graph 维护的聚合值，消息列表里没有它，只能单独问
+// mailFolders 的收件箱与垃圾箱；复用已有会话，不额外换令牌。
 func (c *Client) ListWithUnread(
 	ctx context.Context, cred mailer.Credential, opt mailer.ListOptions,
 ) (mailer.ListResult, error) {
@@ -174,9 +174,11 @@ func (c *Client) list(
 		}
 		result := mailer.ListResult{Messages: out}
 		// 未读查询失败不影响列表：它只是一个缓存值，下一次检查仍会写回。
-		if withUnread && opt.Folder == mailer.FolderInbox {
-			if count, err := c.inboxUnread(ctx, s); err == nil {
-				result.Unread = count
+		// 不限定当前文件夹：返回的是收件箱+垃圾箱两个原始数，与正在看哪个
+		// 文件夹无关，service 决定何时要它（手动刷新收件箱/已收信时）。
+		if withUnread {
+			if counts, err := c.unreadCounts(ctx, s); err == nil {
+				result.Unread = &counts
 			}
 		}
 		return result, nil

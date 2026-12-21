@@ -60,7 +60,7 @@ func (s *UnreadService) SubmitBatch(
 	return &j, nil
 }
 
-// Run 实现 job.Runner:检查一个账号的收件箱未读数并写回。
+// Run 实现 job.Runner:检查一个账号的收件箱与垃圾箱未读数并写回。
 func (s *UnreadService) Run(ctx context.Context, j model.Job, item model.JobItem) job.Result {
 	if item.AccountID == "" {
 		return job.Result{Status: model.JobItemSkipped, Message: "账号已删除"}
@@ -81,18 +81,18 @@ func (s *UnreadService) Run(ctx context.Context, j model.Job, item model.JobItem
 		return job.Result{Status: model.JobItemFailed, ErrorKind: string(mailer.ErrKindProviderError),
 			Message: "当前通道不支持未读检查"}
 	}
-	count, err := counter.UnreadCount(ctx, cred)
+	counts, err := counter.UnreadCount(ctx, cred)
 	if err != nil {
 		return mailJobResult(err)
 	}
 	// 写回用注入的 context:检查已经完成,不能因为用户点停止就丢掉结果。
-	if err := s.store.UpdateMailAccountUnread(ctxDetached(ctx), j.TenantID, item.AccountID, count); err != nil {
+	if err := s.store.UpdateMailAccountUnread(ctxDetached(ctx), j.TenantID, item.AccountID, counts.Inbox, counts.Junk); err != nil {
 		if !errors.Is(err, repo.ErrNotFound) {
 			slog.Warn("写回未读数失败", "account_id", item.AccountID, "error", err)
 			return job.Result{Status: model.JobItemFailed, Message: truncateError(err.Error())}
 		}
 	}
-	return job.Result{Status: model.JobItemSuccess, Unread: &count}
+	return job.Result{Status: model.JobItemSuccess, Unread: &counts.Inbox, UnreadJunk: &counts.Junk}
 }
 
 // ensureNoMailJob 保证收信检查与批量已读不会同时跑。

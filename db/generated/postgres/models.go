@@ -119,6 +119,7 @@ type MailAccount struct {
 	HealthCheckedAt       sql.NullTime
 	UnreadCount           int32
 	UnreadCheckedAt       sql.NullTime
+	JunkUnreadCount       int32
 }
 
 type MailAccountAlias struct {

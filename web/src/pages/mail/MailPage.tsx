@@ -215,9 +215,11 @@ export default function MailPage({ scope }: MailPageProps = {}) {
             status: status || undefined,
             refresh_status: refreshStatus || undefined,
             // 排序键由本机偏好决定。未读邮箱置顶（未读区域 + 默认区域两个分区）
-            // 由后端每条分页查询里的 (unread_count > 0) DESC 前缀保证，不用传参。
+            // 由后端分页查询的未读前缀保证；置顶口径跟信箱偏好走（已收信
+            // 时垃圾箱未读也置顶），偏好只存本机，每次请求时带上。
             sort: accountSort,
             order: accountSort === "email" ? "asc" : "desc",
+            unread_scope: defaultFolder,
             page,
             limit: perPage,
           },
@@ -253,6 +255,7 @@ export default function MailPage({ scope }: MailPageProps = {}) {
     status,
     refreshStatus,
     accountSort,
+    defaultFolder,
     page,
     perPage,
     reloadToken,
@@ -452,6 +455,7 @@ export default function MailPage({ scope }: MailPageProps = {}) {
         }}
         checkResults={jobType === "unread_check" ? checkResults : undefined}
         unreadFromCheck={checkLive}
+        unreadScope={defaultFolder}
       />
 
       {/* 邮箱面板从右侧滑出,不参与主布局。它挂在账号列表这一栏里,

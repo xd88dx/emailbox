@@ -113,9 +113,12 @@ type MailAccount struct {
 	HealthError     string       `json:"health_error"`
 	HealthCheckedAt *time.Time   `json:"health_checked_at"`
 
-	// UnreadCount 是最近一次收信检查得到的收件箱未读数,只用于列表置顶与标识。
-	// 它不是实时值:邮件不落库,只有检查任务跑过才会更新。
+	// UnreadCount / JunkUnreadCount 是最近一次收信检查得到的收件箱、垃圾箱
+	// 未读数,只用于列表置顶与标识。分开存是因为列表角标按用户本机偏好显示
+	// （收件箱口径，或「已收信」= 两者相加），偏好不进后端，前端自己算。
+	// 它们不是实时值:邮件不落库,只有检查任务跑过才会更新。
 	UnreadCount     int        `json:"unread_count"`
+	JunkUnreadCount int        `json:"junk_unread_count"`
 	UnreadCheckedAt *time.Time `json:"unread_checked_at"`
 
 	CreatedAt time.Time  `json:"created_at"`
@@ -151,8 +154,11 @@ type AccountFilter struct {
 	Provider      string
 	Sort          string
 	Order         string
-	Page          int
-	Limit         int
+	// UnreadScope 决定「有未读置顶」按哪个口径算："all" = 收件箱+垃圾箱，
+	// 其余（含空）= 只看收件箱。由前端按本机信箱偏好传，偏好不存后端。
+	UnreadScope string
+	Page        int
+	Limit       int
 }
 
 // 账号列表分页参数的边界。
@@ -182,6 +188,9 @@ func (f *AccountFilter) Normalize() {
 	}
 	if f.Order != "asc" {
 		f.Order = "desc"
+	}
+	if f.UnreadScope != "all" {
+		f.UnreadScope = "inbox"
 	}
 }
 

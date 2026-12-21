@@ -23,12 +23,13 @@ type progressPayload struct {
 
 // itemPayload 是 item 事件的内容。
 type itemPayload struct {
-	AccountID string `json:"account_id"`
-	Email     string `json:"email"`
-	Status    string `json:"status"`
-	ErrorKind string `json:"error_kind"`
-	Error     string `json:"error"`
-	Unread    *int   `json:"unread,omitempty"`
+	AccountID  string `json:"account_id"`
+	Email      string `json:"email"`
+	Status     string `json:"status"`
+	ErrorKind  string `json:"error_kind"`
+	Error      string `json:"error"`
+	Unread     *int   `json:"unread,omitempty"`
+	UnreadJunk *int   `json:"unread_junk,omitempty"`
 }
 
 // finishedPayload 是 finished 事件的内容。
@@ -197,7 +198,8 @@ func (m *Manager) runItem(ctx context.Context, job model.Job, runner Runner, ite
 		}
 		return m.emitTo(ctx, tx, job.ID, model.JobEventItem, itemPayload{
 			AccountID: item.AccountID, Email: item.Email, Status: result.Status,
-			ErrorKind: result.ErrorKind, Error: result.Message, Unread: result.Unread,
+			ErrorKind: result.ErrorKind, Error: result.Message,
+			Unread: result.Unread, UnreadJunk: result.UnreadJunk,
 		})
 	})
 	if err != nil {

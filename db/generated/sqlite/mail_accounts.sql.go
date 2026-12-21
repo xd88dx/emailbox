@@ -312,21 +312,28 @@ func (q *Queries) CreateMailAccount(ctx context.Context, arg CreateMailAccountPa
 const decrementMailAccountUnread = `-- name: DecrementMailAccountUnread :execrows
 UPDATE mail_accounts
 SET unread_count = MAX(unread_count - ?1, 0),
+    junk_unread_count = MAX(junk_unread_count - ?2, 0),
     updated_at = CURRENT_TIMESTAMP
-WHERE tenant_id = ?2 AND id = ?3 AND deleted_at IS NULL
+WHERE tenant_id = ?3 AND id = ?4 AND deleted_at IS NULL
 `
 
 type DecrementMailAccountUnreadParams struct {
-	Amount   int64
-	TenantID string
-	ID       string
+	InboxAmount int64
+	JunkAmount  int64
+	TenantID    string
+	ID          string
 }
 
 // Batch mark-read subtracts the messages that were unread when the client
 // selected them. unread_checked_at is deliberately left alone: this number
 // was not verified against the server, so the next check must still run.
 func (q *Queries) DecrementMailAccountUnread(ctx context.Context, arg DecrementMailAccountUnreadParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, decrementMailAccountUnread, arg.Amount, arg.TenantID, arg.ID)
+	result, err := q.db.ExecContext(ctx, decrementMailAccountUnread,
+		arg.InboxAmount,
+		arg.JunkAmount,
+		arg.TenantID,
+		arg.ID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -334,7 +341,7 @@ func (q *Queries) DecrementMailAccountUnread(ctx context.Context, arg DecrementM
 }
 
 const getMailAccount = `-- name: GetMailAccount :one
-SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at FROM mail_accounts
+SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at, junk_unread_count FROM mail_accounts
 WHERE tenant_id = ? AND id = ? AND deleted_at IS NULL LIMIT 1
 `
 
@@ -381,12 +388,13 @@ func (q *Queries) GetMailAccount(ctx context.Context, arg GetMailAccountParams) 
 		&i.HealthCheckedAt,
 		&i.UnreadCount,
 		&i.UnreadCheckedAt,
+		&i.JunkUnreadCount,
 	)
 	return i, err
 }
 
 const getMailAccountByEmail = `-- name: GetMailAccountByEmail :one
-SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at FROM mail_accounts
+SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at, junk_unread_count FROM mail_accounts
 WHERE tenant_id = ? AND email_normalized = ? AND deleted_at IS NULL LIMIT 1
 `
 
@@ -433,12 +441,13 @@ func (q *Queries) GetMailAccountByEmail(ctx context.Context, arg GetMailAccountB
 		&i.HealthCheckedAt,
 		&i.UnreadCount,
 		&i.UnreadCheckedAt,
+		&i.JunkUnreadCount,
 	)
 	return i, err
 }
 
 const listMailAccountsByIDs = `-- name: ListMailAccountsByIDs :many
-SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at FROM mail_accounts
+SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at, junk_unread_count FROM mail_accounts
 WHERE tenant_id = ? AND deleted_at IS NULL
   AND id IN (/*SLICE:account_ids*/?)
 ORDER BY sort_order, created_at DESC
@@ -504,6 +513,7 @@ func (q *Queries) ListMailAccountsByIDs(ctx context.Context, arg ListMailAccount
 			&i.HealthCheckedAt,
 			&i.UnreadCount,
 			&i.UnreadCheckedAt,
+			&i.JunkUnreadCount,
 		); err != nil {
 			return nil, err
 		}
@@ -519,7 +529,7 @@ func (q *Queries) ListMailAccountsByIDs(ctx context.Context, arg ListMailAccount
 }
 
 const listMailAccountsPageByCreatedAtAsc = `-- name: ListMailAccountsPageByCreatedAtAsc :many
-SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at FROM mail_accounts
+SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at, junk_unread_count FROM mail_accounts
 WHERE tenant_id = ?1
   AND deleted_at IS NULL
   AND (?2 IS NULL OR status = ?2)
@@ -600,6 +610,104 @@ func (q *Queries) ListMailAccountsPageByCreatedAtAsc(ctx context.Context, arg Li
 			&i.HealthCheckedAt,
 			&i.UnreadCount,
 			&i.UnreadCheckedAt,
+			&i.JunkUnreadCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMailAccountsPageByCreatedAtAscAll = `-- name: ListMailAccountsPageByCreatedAtAscAll :many
+SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at, junk_unread_count FROM mail_accounts
+WHERE tenant_id = ?1
+  AND deleted_at IS NULL
+  AND (?2 IS NULL OR status = ?2)
+  AND (?3 IS NULL OR last_refresh_status = ?3)
+  AND (?4 IS NULL OR health_status = ?4)
+  AND (?5 IS NULL OR provider = ?5)
+  AND (?6 IS NULL OR group_id = ?6)
+  AND (?7 IS NULL
+       OR instr(email_normalized, ?7) > 0
+       OR instr(lower(remark), ?7) > 0)
+ORDER BY ((unread_count + junk_unread_count) > 0) DESC, created_at ASC, id
+LIMIT ?9 OFFSET ?8
+`
+
+type ListMailAccountsPageByCreatedAtAscAllParams struct {
+	TenantID      string
+	Status        interface{}
+	RefreshStatus interface{}
+	HealthStatus  interface{}
+	Provider      interface{}
+	GroupID       interface{}
+	Q             interface{}
+	RowOffset     int64
+	RowLimit      int64
+}
+
+func (q *Queries) ListMailAccountsPageByCreatedAtAscAll(ctx context.Context, arg ListMailAccountsPageByCreatedAtAscAllParams) ([]MailAccount, error) {
+	rows, err := q.db.QueryContext(ctx, listMailAccountsPageByCreatedAtAscAll,
+		arg.TenantID,
+		arg.Status,
+		arg.RefreshStatus,
+		arg.HealthStatus,
+		arg.Provider,
+		arg.GroupID,
+		arg.Q,
+		arg.RowOffset,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MailAccount{}
+	for rows.Next() {
+		var i MailAccount
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.GroupID,
+			&i.Email,
+			&i.EmailNormalized,
+			&i.Provider,
+			&i.AccountType,
+			&i.AuthChannel,
+			&i.PasswordEnc,
+			&i.ClientID,
+			&i.RefreshTokenEnc,
+			&i.ImapHost,
+			&i.ImapPort,
+			&i.ImapPasswordEnc,
+			&i.Status,
+			&i.Remark,
+			&i.SortOrder,
+			&i.ProxyUrl,
+			&i.FallbackProxyUrl1,
+			&i.FallbackProxyUrl2,
+			&i.LastRefreshAt,
+			&i.LastRefreshStatus,
+			&i.LastRefreshError,
+			&i.RefreshTokenUpdatedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.LastRefreshErrorKind,
+			&i.HealthStatus,
+			&i.HealthErrorKind,
+			&i.HealthError,
+			&i.HealthCheckedAt,
+			&i.UnreadCount,
+			&i.UnreadCheckedAt,
+			&i.JunkUnreadCount,
 		); err != nil {
 			return nil, err
 		}
@@ -615,7 +723,7 @@ func (q *Queries) ListMailAccountsPageByCreatedAtAsc(ctx context.Context, arg Li
 }
 
 const listMailAccountsPageByCreatedAtDesc = `-- name: ListMailAccountsPageByCreatedAtDesc :many
-SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at FROM mail_accounts
+SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at, junk_unread_count FROM mail_accounts
 WHERE tenant_id = ?1
   AND deleted_at IS NULL
   AND (?2 IS NULL OR status = ?2)
@@ -696,6 +804,104 @@ func (q *Queries) ListMailAccountsPageByCreatedAtDesc(ctx context.Context, arg L
 			&i.HealthCheckedAt,
 			&i.UnreadCount,
 			&i.UnreadCheckedAt,
+			&i.JunkUnreadCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMailAccountsPageByCreatedAtDescAll = `-- name: ListMailAccountsPageByCreatedAtDescAll :many
+SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at, junk_unread_count FROM mail_accounts
+WHERE tenant_id = ?1
+  AND deleted_at IS NULL
+  AND (?2 IS NULL OR status = ?2)
+  AND (?3 IS NULL OR last_refresh_status = ?3)
+  AND (?4 IS NULL OR health_status = ?4)
+  AND (?5 IS NULL OR provider = ?5)
+  AND (?6 IS NULL OR group_id = ?6)
+  AND (?7 IS NULL
+       OR instr(email_normalized, ?7) > 0
+       OR instr(lower(remark), ?7) > 0)
+ORDER BY ((unread_count + junk_unread_count) > 0) DESC, created_at DESC, id
+LIMIT ?9 OFFSET ?8
+`
+
+type ListMailAccountsPageByCreatedAtDescAllParams struct {
+	TenantID      string
+	Status        interface{}
+	RefreshStatus interface{}
+	HealthStatus  interface{}
+	Provider      interface{}
+	GroupID       interface{}
+	Q             interface{}
+	RowOffset     int64
+	RowLimit      int64
+}
+
+func (q *Queries) ListMailAccountsPageByCreatedAtDescAll(ctx context.Context, arg ListMailAccountsPageByCreatedAtDescAllParams) ([]MailAccount, error) {
+	rows, err := q.db.QueryContext(ctx, listMailAccountsPageByCreatedAtDescAll,
+		arg.TenantID,
+		arg.Status,
+		arg.RefreshStatus,
+		arg.HealthStatus,
+		arg.Provider,
+		arg.GroupID,
+		arg.Q,
+		arg.RowOffset,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MailAccount{}
+	for rows.Next() {
+		var i MailAccount
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.GroupID,
+			&i.Email,
+			&i.EmailNormalized,
+			&i.Provider,
+			&i.AccountType,
+			&i.AuthChannel,
+			&i.PasswordEnc,
+			&i.ClientID,
+			&i.RefreshTokenEnc,
+			&i.ImapHost,
+			&i.ImapPort,
+			&i.ImapPasswordEnc,
+			&i.Status,
+			&i.Remark,
+			&i.SortOrder,
+			&i.ProxyUrl,
+			&i.FallbackProxyUrl1,
+			&i.FallbackProxyUrl2,
+			&i.LastRefreshAt,
+			&i.LastRefreshStatus,
+			&i.LastRefreshError,
+			&i.RefreshTokenUpdatedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.LastRefreshErrorKind,
+			&i.HealthStatus,
+			&i.HealthErrorKind,
+			&i.HealthError,
+			&i.HealthCheckedAt,
+			&i.UnreadCount,
+			&i.UnreadCheckedAt,
+			&i.JunkUnreadCount,
 		); err != nil {
 			return nil, err
 		}
@@ -711,7 +917,7 @@ func (q *Queries) ListMailAccountsPageByCreatedAtDesc(ctx context.Context, arg L
 }
 
 const listMailAccountsPageByEmailAsc = `-- name: ListMailAccountsPageByEmailAsc :many
-SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at FROM mail_accounts
+SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at, junk_unread_count FROM mail_accounts
 WHERE tenant_id = ?1
   AND deleted_at IS NULL
   AND (?2 IS NULL OR status = ?2)
@@ -792,6 +998,104 @@ func (q *Queries) ListMailAccountsPageByEmailAsc(ctx context.Context, arg ListMa
 			&i.HealthCheckedAt,
 			&i.UnreadCount,
 			&i.UnreadCheckedAt,
+			&i.JunkUnreadCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMailAccountsPageByEmailAscAll = `-- name: ListMailAccountsPageByEmailAscAll :many
+SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at, junk_unread_count FROM mail_accounts
+WHERE tenant_id = ?1
+  AND deleted_at IS NULL
+  AND (?2 IS NULL OR status = ?2)
+  AND (?3 IS NULL OR last_refresh_status = ?3)
+  AND (?4 IS NULL OR health_status = ?4)
+  AND (?5 IS NULL OR provider = ?5)
+  AND (?6 IS NULL OR group_id = ?6)
+  AND (?7 IS NULL
+       OR instr(email_normalized, ?7) > 0
+       OR instr(lower(remark), ?7) > 0)
+ORDER BY ((unread_count + junk_unread_count) > 0) DESC, email_normalized ASC, id
+LIMIT ?9 OFFSET ?8
+`
+
+type ListMailAccountsPageByEmailAscAllParams struct {
+	TenantID      string
+	Status        interface{}
+	RefreshStatus interface{}
+	HealthStatus  interface{}
+	Provider      interface{}
+	GroupID       interface{}
+	Q             interface{}
+	RowOffset     int64
+	RowLimit      int64
+}
+
+func (q *Queries) ListMailAccountsPageByEmailAscAll(ctx context.Context, arg ListMailAccountsPageByEmailAscAllParams) ([]MailAccount, error) {
+	rows, err := q.db.QueryContext(ctx, listMailAccountsPageByEmailAscAll,
+		arg.TenantID,
+		arg.Status,
+		arg.RefreshStatus,
+		arg.HealthStatus,
+		arg.Provider,
+		arg.GroupID,
+		arg.Q,
+		arg.RowOffset,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MailAccount{}
+	for rows.Next() {
+		var i MailAccount
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.GroupID,
+			&i.Email,
+			&i.EmailNormalized,
+			&i.Provider,
+			&i.AccountType,
+			&i.AuthChannel,
+			&i.PasswordEnc,
+			&i.ClientID,
+			&i.RefreshTokenEnc,
+			&i.ImapHost,
+			&i.ImapPort,
+			&i.ImapPasswordEnc,
+			&i.Status,
+			&i.Remark,
+			&i.SortOrder,
+			&i.ProxyUrl,
+			&i.FallbackProxyUrl1,
+			&i.FallbackProxyUrl2,
+			&i.LastRefreshAt,
+			&i.LastRefreshStatus,
+			&i.LastRefreshError,
+			&i.RefreshTokenUpdatedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.LastRefreshErrorKind,
+			&i.HealthStatus,
+			&i.HealthErrorKind,
+			&i.HealthError,
+			&i.HealthCheckedAt,
+			&i.UnreadCount,
+			&i.UnreadCheckedAt,
+			&i.JunkUnreadCount,
 		); err != nil {
 			return nil, err
 		}
@@ -807,7 +1111,7 @@ func (q *Queries) ListMailAccountsPageByEmailAsc(ctx context.Context, arg ListMa
 }
 
 const listMailAccountsPageByEmailDesc = `-- name: ListMailAccountsPageByEmailDesc :many
-SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at FROM mail_accounts
+SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at, junk_unread_count FROM mail_accounts
 WHERE tenant_id = ?1
   AND deleted_at IS NULL
   AND (?2 IS NULL OR status = ?2)
@@ -888,6 +1192,104 @@ func (q *Queries) ListMailAccountsPageByEmailDesc(ctx context.Context, arg ListM
 			&i.HealthCheckedAt,
 			&i.UnreadCount,
 			&i.UnreadCheckedAt,
+			&i.JunkUnreadCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMailAccountsPageByEmailDescAll = `-- name: ListMailAccountsPageByEmailDescAll :many
+SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at, junk_unread_count FROM mail_accounts
+WHERE tenant_id = ?1
+  AND deleted_at IS NULL
+  AND (?2 IS NULL OR status = ?2)
+  AND (?3 IS NULL OR last_refresh_status = ?3)
+  AND (?4 IS NULL OR health_status = ?4)
+  AND (?5 IS NULL OR provider = ?5)
+  AND (?6 IS NULL OR group_id = ?6)
+  AND (?7 IS NULL
+       OR instr(email_normalized, ?7) > 0
+       OR instr(lower(remark), ?7) > 0)
+ORDER BY ((unread_count + junk_unread_count) > 0) DESC, email_normalized DESC, id
+LIMIT ?9 OFFSET ?8
+`
+
+type ListMailAccountsPageByEmailDescAllParams struct {
+	TenantID      string
+	Status        interface{}
+	RefreshStatus interface{}
+	HealthStatus  interface{}
+	Provider      interface{}
+	GroupID       interface{}
+	Q             interface{}
+	RowOffset     int64
+	RowLimit      int64
+}
+
+func (q *Queries) ListMailAccountsPageByEmailDescAll(ctx context.Context, arg ListMailAccountsPageByEmailDescAllParams) ([]MailAccount, error) {
+	rows, err := q.db.QueryContext(ctx, listMailAccountsPageByEmailDescAll,
+		arg.TenantID,
+		arg.Status,
+		arg.RefreshStatus,
+		arg.HealthStatus,
+		arg.Provider,
+		arg.GroupID,
+		arg.Q,
+		arg.RowOffset,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MailAccount{}
+	for rows.Next() {
+		var i MailAccount
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.GroupID,
+			&i.Email,
+			&i.EmailNormalized,
+			&i.Provider,
+			&i.AccountType,
+			&i.AuthChannel,
+			&i.PasswordEnc,
+			&i.ClientID,
+			&i.RefreshTokenEnc,
+			&i.ImapHost,
+			&i.ImapPort,
+			&i.ImapPasswordEnc,
+			&i.Status,
+			&i.Remark,
+			&i.SortOrder,
+			&i.ProxyUrl,
+			&i.FallbackProxyUrl1,
+			&i.FallbackProxyUrl2,
+			&i.LastRefreshAt,
+			&i.LastRefreshStatus,
+			&i.LastRefreshError,
+			&i.RefreshTokenUpdatedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.LastRefreshErrorKind,
+			&i.HealthStatus,
+			&i.HealthErrorKind,
+			&i.HealthError,
+			&i.HealthCheckedAt,
+			&i.UnreadCount,
+			&i.UnreadCheckedAt,
+			&i.JunkUnreadCount,
 		); err != nil {
 			return nil, err
 		}
@@ -903,7 +1305,7 @@ func (q *Queries) ListMailAccountsPageByEmailDesc(ctx context.Context, arg ListM
 }
 
 const listMailAccountsPageByLastRefreshAtAsc = `-- name: ListMailAccountsPageByLastRefreshAtAsc :many
-SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at FROM mail_accounts
+SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at, junk_unread_count FROM mail_accounts
 WHERE tenant_id = ?1
   AND deleted_at IS NULL
   AND (?2 IS NULL OR status = ?2)
@@ -984,6 +1386,104 @@ func (q *Queries) ListMailAccountsPageByLastRefreshAtAsc(ctx context.Context, ar
 			&i.HealthCheckedAt,
 			&i.UnreadCount,
 			&i.UnreadCheckedAt,
+			&i.JunkUnreadCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMailAccountsPageByLastRefreshAtAscAll = `-- name: ListMailAccountsPageByLastRefreshAtAscAll :many
+SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at, junk_unread_count FROM mail_accounts
+WHERE tenant_id = ?1
+  AND deleted_at IS NULL
+  AND (?2 IS NULL OR status = ?2)
+  AND (?3 IS NULL OR last_refresh_status = ?3)
+  AND (?4 IS NULL OR health_status = ?4)
+  AND (?5 IS NULL OR provider = ?5)
+  AND (?6 IS NULL OR group_id = ?6)
+  AND (?7 IS NULL
+       OR instr(email_normalized, ?7) > 0
+       OR instr(lower(remark), ?7) > 0)
+ORDER BY ((unread_count + junk_unread_count) > 0) DESC, last_refresh_at ASC, id
+LIMIT ?9 OFFSET ?8
+`
+
+type ListMailAccountsPageByLastRefreshAtAscAllParams struct {
+	TenantID      string
+	Status        interface{}
+	RefreshStatus interface{}
+	HealthStatus  interface{}
+	Provider      interface{}
+	GroupID       interface{}
+	Q             interface{}
+	RowOffset     int64
+	RowLimit      int64
+}
+
+func (q *Queries) ListMailAccountsPageByLastRefreshAtAscAll(ctx context.Context, arg ListMailAccountsPageByLastRefreshAtAscAllParams) ([]MailAccount, error) {
+	rows, err := q.db.QueryContext(ctx, listMailAccountsPageByLastRefreshAtAscAll,
+		arg.TenantID,
+		arg.Status,
+		arg.RefreshStatus,
+		arg.HealthStatus,
+		arg.Provider,
+		arg.GroupID,
+		arg.Q,
+		arg.RowOffset,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MailAccount{}
+	for rows.Next() {
+		var i MailAccount
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.GroupID,
+			&i.Email,
+			&i.EmailNormalized,
+			&i.Provider,
+			&i.AccountType,
+			&i.AuthChannel,
+			&i.PasswordEnc,
+			&i.ClientID,
+			&i.RefreshTokenEnc,
+			&i.ImapHost,
+			&i.ImapPort,
+			&i.ImapPasswordEnc,
+			&i.Status,
+			&i.Remark,
+			&i.SortOrder,
+			&i.ProxyUrl,
+			&i.FallbackProxyUrl1,
+			&i.FallbackProxyUrl2,
+			&i.LastRefreshAt,
+			&i.LastRefreshStatus,
+			&i.LastRefreshError,
+			&i.RefreshTokenUpdatedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.LastRefreshErrorKind,
+			&i.HealthStatus,
+			&i.HealthErrorKind,
+			&i.HealthError,
+			&i.HealthCheckedAt,
+			&i.UnreadCount,
+			&i.UnreadCheckedAt,
+			&i.JunkUnreadCount,
 		); err != nil {
 			return nil, err
 		}
@@ -999,7 +1499,7 @@ func (q *Queries) ListMailAccountsPageByLastRefreshAtAsc(ctx context.Context, ar
 }
 
 const listMailAccountsPageByLastRefreshAtDesc = `-- name: ListMailAccountsPageByLastRefreshAtDesc :many
-SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at FROM mail_accounts
+SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at, junk_unread_count FROM mail_accounts
 WHERE tenant_id = ?1
   AND deleted_at IS NULL
   AND (?2 IS NULL OR status = ?2)
@@ -1080,6 +1580,104 @@ func (q *Queries) ListMailAccountsPageByLastRefreshAtDesc(ctx context.Context, a
 			&i.HealthCheckedAt,
 			&i.UnreadCount,
 			&i.UnreadCheckedAt,
+			&i.JunkUnreadCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMailAccountsPageByLastRefreshAtDescAll = `-- name: ListMailAccountsPageByLastRefreshAtDescAll :many
+SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at, junk_unread_count FROM mail_accounts
+WHERE tenant_id = ?1
+  AND deleted_at IS NULL
+  AND (?2 IS NULL OR status = ?2)
+  AND (?3 IS NULL OR last_refresh_status = ?3)
+  AND (?4 IS NULL OR health_status = ?4)
+  AND (?5 IS NULL OR provider = ?5)
+  AND (?6 IS NULL OR group_id = ?6)
+  AND (?7 IS NULL
+       OR instr(email_normalized, ?7) > 0
+       OR instr(lower(remark), ?7) > 0)
+ORDER BY ((unread_count + junk_unread_count) > 0) DESC, last_refresh_at DESC, id
+LIMIT ?9 OFFSET ?8
+`
+
+type ListMailAccountsPageByLastRefreshAtDescAllParams struct {
+	TenantID      string
+	Status        interface{}
+	RefreshStatus interface{}
+	HealthStatus  interface{}
+	Provider      interface{}
+	GroupID       interface{}
+	Q             interface{}
+	RowOffset     int64
+	RowLimit      int64
+}
+
+func (q *Queries) ListMailAccountsPageByLastRefreshAtDescAll(ctx context.Context, arg ListMailAccountsPageByLastRefreshAtDescAllParams) ([]MailAccount, error) {
+	rows, err := q.db.QueryContext(ctx, listMailAccountsPageByLastRefreshAtDescAll,
+		arg.TenantID,
+		arg.Status,
+		arg.RefreshStatus,
+		arg.HealthStatus,
+		arg.Provider,
+		arg.GroupID,
+		arg.Q,
+		arg.RowOffset,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MailAccount{}
+	for rows.Next() {
+		var i MailAccount
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.GroupID,
+			&i.Email,
+			&i.EmailNormalized,
+			&i.Provider,
+			&i.AccountType,
+			&i.AuthChannel,
+			&i.PasswordEnc,
+			&i.ClientID,
+			&i.RefreshTokenEnc,
+			&i.ImapHost,
+			&i.ImapPort,
+			&i.ImapPasswordEnc,
+			&i.Status,
+			&i.Remark,
+			&i.SortOrder,
+			&i.ProxyUrl,
+			&i.FallbackProxyUrl1,
+			&i.FallbackProxyUrl2,
+			&i.LastRefreshAt,
+			&i.LastRefreshStatus,
+			&i.LastRefreshError,
+			&i.RefreshTokenUpdatedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.LastRefreshErrorKind,
+			&i.HealthStatus,
+			&i.HealthErrorKind,
+			&i.HealthError,
+			&i.HealthCheckedAt,
+			&i.UnreadCount,
+			&i.UnreadCheckedAt,
+			&i.JunkUnreadCount,
 		); err != nil {
 			return nil, err
 		}
@@ -1095,7 +1693,7 @@ func (q *Queries) ListMailAccountsPageByLastRefreshAtDesc(ctx context.Context, a
 }
 
 const listMailAccountsPageBySortOrderAsc = `-- name: ListMailAccountsPageBySortOrderAsc :many
-SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at FROM mail_accounts
+SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at, junk_unread_count FROM mail_accounts
 WHERE tenant_id = ?1
   AND deleted_at IS NULL
   AND (?2 IS NULL OR status = ?2)
@@ -1176,6 +1774,104 @@ func (q *Queries) ListMailAccountsPageBySortOrderAsc(ctx context.Context, arg Li
 			&i.HealthCheckedAt,
 			&i.UnreadCount,
 			&i.UnreadCheckedAt,
+			&i.JunkUnreadCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMailAccountsPageBySortOrderAscAll = `-- name: ListMailAccountsPageBySortOrderAscAll :many
+SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at, junk_unread_count FROM mail_accounts
+WHERE tenant_id = ?1
+  AND deleted_at IS NULL
+  AND (?2 IS NULL OR status = ?2)
+  AND (?3 IS NULL OR last_refresh_status = ?3)
+  AND (?4 IS NULL OR health_status = ?4)
+  AND (?5 IS NULL OR provider = ?5)
+  AND (?6 IS NULL OR group_id = ?6)
+  AND (?7 IS NULL
+       OR instr(email_normalized, ?7) > 0
+       OR instr(lower(remark), ?7) > 0)
+ORDER BY ((unread_count + junk_unread_count) > 0) DESC, sort_order ASC, id
+LIMIT ?9 OFFSET ?8
+`
+
+type ListMailAccountsPageBySortOrderAscAllParams struct {
+	TenantID      string
+	Status        interface{}
+	RefreshStatus interface{}
+	HealthStatus  interface{}
+	Provider      interface{}
+	GroupID       interface{}
+	Q             interface{}
+	RowOffset     int64
+	RowLimit      int64
+}
+
+func (q *Queries) ListMailAccountsPageBySortOrderAscAll(ctx context.Context, arg ListMailAccountsPageBySortOrderAscAllParams) ([]MailAccount, error) {
+	rows, err := q.db.QueryContext(ctx, listMailAccountsPageBySortOrderAscAll,
+		arg.TenantID,
+		arg.Status,
+		arg.RefreshStatus,
+		arg.HealthStatus,
+		arg.Provider,
+		arg.GroupID,
+		arg.Q,
+		arg.RowOffset,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MailAccount{}
+	for rows.Next() {
+		var i MailAccount
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.GroupID,
+			&i.Email,
+			&i.EmailNormalized,
+			&i.Provider,
+			&i.AccountType,
+			&i.AuthChannel,
+			&i.PasswordEnc,
+			&i.ClientID,
+			&i.RefreshTokenEnc,
+			&i.ImapHost,
+			&i.ImapPort,
+			&i.ImapPasswordEnc,
+			&i.Status,
+			&i.Remark,
+			&i.SortOrder,
+			&i.ProxyUrl,
+			&i.FallbackProxyUrl1,
+			&i.FallbackProxyUrl2,
+			&i.LastRefreshAt,
+			&i.LastRefreshStatus,
+			&i.LastRefreshError,
+			&i.RefreshTokenUpdatedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.LastRefreshErrorKind,
+			&i.HealthStatus,
+			&i.HealthErrorKind,
+			&i.HealthError,
+			&i.HealthCheckedAt,
+			&i.UnreadCount,
+			&i.UnreadCheckedAt,
+			&i.JunkUnreadCount,
 		); err != nil {
 			return nil, err
 		}
@@ -1191,7 +1887,7 @@ func (q *Queries) ListMailAccountsPageBySortOrderAsc(ctx context.Context, arg Li
 }
 
 const listMailAccountsPageBySortOrderDesc = `-- name: ListMailAccountsPageBySortOrderDesc :many
-SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at FROM mail_accounts
+SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at, junk_unread_count FROM mail_accounts
 WHERE tenant_id = ?1
   AND deleted_at IS NULL
   AND (?2 IS NULL OR status = ?2)
@@ -1272,6 +1968,104 @@ func (q *Queries) ListMailAccountsPageBySortOrderDesc(ctx context.Context, arg L
 			&i.HealthCheckedAt,
 			&i.UnreadCount,
 			&i.UnreadCheckedAt,
+			&i.JunkUnreadCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMailAccountsPageBySortOrderDescAll = `-- name: ListMailAccountsPageBySortOrderDescAll :many
+SELECT id, tenant_id, group_id, email, email_normalized, provider, account_type, auth_channel, password_enc, client_id, refresh_token_enc, imap_host, imap_port, imap_password_enc, status, remark, sort_order, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, last_refresh_at, last_refresh_status, last_refresh_error, refresh_token_updated_at, created_at, updated_at, deleted_at, last_refresh_error_kind, health_status, health_error_kind, health_error, health_checked_at, unread_count, unread_checked_at, junk_unread_count FROM mail_accounts
+WHERE tenant_id = ?1
+  AND deleted_at IS NULL
+  AND (?2 IS NULL OR status = ?2)
+  AND (?3 IS NULL OR last_refresh_status = ?3)
+  AND (?4 IS NULL OR health_status = ?4)
+  AND (?5 IS NULL OR provider = ?5)
+  AND (?6 IS NULL OR group_id = ?6)
+  AND (?7 IS NULL
+       OR instr(email_normalized, ?7) > 0
+       OR instr(lower(remark), ?7) > 0)
+ORDER BY ((unread_count + junk_unread_count) > 0) DESC, sort_order DESC, id
+LIMIT ?9 OFFSET ?8
+`
+
+type ListMailAccountsPageBySortOrderDescAllParams struct {
+	TenantID      string
+	Status        interface{}
+	RefreshStatus interface{}
+	HealthStatus  interface{}
+	Provider      interface{}
+	GroupID       interface{}
+	Q             interface{}
+	RowOffset     int64
+	RowLimit      int64
+}
+
+func (q *Queries) ListMailAccountsPageBySortOrderDescAll(ctx context.Context, arg ListMailAccountsPageBySortOrderDescAllParams) ([]MailAccount, error) {
+	rows, err := q.db.QueryContext(ctx, listMailAccountsPageBySortOrderDescAll,
+		arg.TenantID,
+		arg.Status,
+		arg.RefreshStatus,
+		arg.HealthStatus,
+		arg.Provider,
+		arg.GroupID,
+		arg.Q,
+		arg.RowOffset,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MailAccount{}
+	for rows.Next() {
+		var i MailAccount
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.GroupID,
+			&i.Email,
+			&i.EmailNormalized,
+			&i.Provider,
+			&i.AccountType,
+			&i.AuthChannel,
+			&i.PasswordEnc,
+			&i.ClientID,
+			&i.RefreshTokenEnc,
+			&i.ImapHost,
+			&i.ImapPort,
+			&i.ImapPasswordEnc,
+			&i.Status,
+			&i.Remark,
+			&i.SortOrder,
+			&i.ProxyUrl,
+			&i.FallbackProxyUrl1,
+			&i.FallbackProxyUrl2,
+			&i.LastRefreshAt,
+			&i.LastRefreshStatus,
+			&i.LastRefreshError,
+			&i.RefreshTokenUpdatedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.LastRefreshErrorKind,
+			&i.HealthStatus,
+			&i.HealthErrorKind,
+			&i.HealthError,
+			&i.HealthCheckedAt,
+			&i.UnreadCount,
+			&i.UnreadCheckedAt,
+			&i.JunkUnreadCount,
 		); err != nil {
 			return nil, err
 		}
@@ -1644,22 +2438,29 @@ func (q *Queries) UpdateMailAccountRefreshToken(ctx context.Context, arg UpdateM
 
 const updateMailAccountUnread = `-- name: UpdateMailAccountUnread :execrows
 UPDATE mail_accounts
-SET unread_count = ?,
+SET unread_count = ?1,
+    junk_unread_count = ?2,
     unread_checked_at = CURRENT_TIMESTAMP,
     updated_at = CURRENT_TIMESTAMP
-WHERE tenant_id = ? AND id = ? AND deleted_at IS NULL
+WHERE tenant_id = ?3 AND id = ?4 AND deleted_at IS NULL
 `
 
 type UpdateMailAccountUnreadParams struct {
-	UnreadCount int64
-	TenantID    string
-	ID          string
+	UnreadCount     int64
+	JunkUnreadCount int64
+	TenantID        string
+	ID              string
 }
 
-// Unread check writes only its own two columns: a full-row update would
+// Unread check writes only its own columns (inbox + junk counts): a full-row update would
 // overwrite a group/remark/proxy change the user is editing at the same time.
 func (q *Queries) UpdateMailAccountUnread(ctx context.Context, arg UpdateMailAccountUnreadParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, updateMailAccountUnread, arg.UnreadCount, arg.TenantID, arg.ID)
+	result, err := q.db.ExecContext(ctx, updateMailAccountUnread,
+		arg.UnreadCount,
+		arg.JunkUnreadCount,
+		arg.TenantID,
+		arg.ID,
+	)
 	if err != nil {
 		return 0, err
 	}

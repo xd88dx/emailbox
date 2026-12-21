@@ -61,7 +61,7 @@ func searchTerm(q string) string {
 // 因此 default 分支只会在代码写错时命中。
 func (s *Store) ListMailAccountsPage(ctx context.Context, tenantID string, f model.AccountFilter) ([]model.MailAccount, error) {
 	f.Normalize()
-	key := f.Sort + "/" + f.Order
+	key := f.Sort + "/" + f.Order + "/" + f.UnreadScope
 	out := []model.MailAccount{}
 
 	if s.driver == "sqlite" {
@@ -103,57 +103,113 @@ func (s *Store) ListMailAccountsPage(ctx context.Context, tenantID string, f mod
 
 func (s *Store) listAccountsSQLite(ctx context.Context, key string, p sqliteFilterParams) ([]sqlitedb.MailAccount, error) {
 	switch key {
-	case "sort_order/asc":
+	case "sort_order/asc/inbox":
 		rows, err := s.sqlite.ListMailAccountsPageBySortOrderAsc(ctx, sqlitedb.ListMailAccountsPageBySortOrderAscParams{
 			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
 			Provider: p.Provider, GroupID: p.GroupID,
 			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
 		})
 		return rows, err
-	case "sort_order/desc":
+	case "sort_order/asc/all":
+		rows, err := s.sqlite.ListMailAccountsPageBySortOrderAscAll(ctx, sqlitedb.ListMailAccountsPageBySortOrderAscAllParams{
+			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
+			Provider: p.Provider, GroupID: p.GroupID,
+			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
+		})
+		return rows, err
+	case "sort_order/desc/inbox":
 		rows, err := s.sqlite.ListMailAccountsPageBySortOrderDesc(ctx, sqlitedb.ListMailAccountsPageBySortOrderDescParams{
 			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
 			Provider: p.Provider, GroupID: p.GroupID,
 			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
 		})
 		return rows, err
-	case "email/asc":
+	case "sort_order/desc/all":
+		rows, err := s.sqlite.ListMailAccountsPageBySortOrderDescAll(ctx, sqlitedb.ListMailAccountsPageBySortOrderDescAllParams{
+			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
+			Provider: p.Provider, GroupID: p.GroupID,
+			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
+		})
+		return rows, err
+	case "email/asc/inbox":
 		rows, err := s.sqlite.ListMailAccountsPageByEmailAsc(ctx, sqlitedb.ListMailAccountsPageByEmailAscParams{
 			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
 			Provider: p.Provider, GroupID: p.GroupID,
 			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
 		})
 		return rows, err
-	case "email/desc":
+	case "email/asc/all":
+		rows, err := s.sqlite.ListMailAccountsPageByEmailAscAll(ctx, sqlitedb.ListMailAccountsPageByEmailAscAllParams{
+			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
+			Provider: p.Provider, GroupID: p.GroupID,
+			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
+		})
+		return rows, err
+	case "email/desc/inbox":
 		rows, err := s.sqlite.ListMailAccountsPageByEmailDesc(ctx, sqlitedb.ListMailAccountsPageByEmailDescParams{
 			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
 			Provider: p.Provider, GroupID: p.GroupID,
 			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
 		})
 		return rows, err
-	case "created_at/asc":
+	case "email/desc/all":
+		rows, err := s.sqlite.ListMailAccountsPageByEmailDescAll(ctx, sqlitedb.ListMailAccountsPageByEmailDescAllParams{
+			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
+			Provider: p.Provider, GroupID: p.GroupID,
+			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
+		})
+		return rows, err
+	case "created_at/asc/inbox":
 		rows, err := s.sqlite.ListMailAccountsPageByCreatedAtAsc(ctx, sqlitedb.ListMailAccountsPageByCreatedAtAscParams{
 			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
 			Provider: p.Provider, GroupID: p.GroupID,
 			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
 		})
 		return rows, err
-	case "created_at/desc":
+	case "created_at/asc/all":
+		rows, err := s.sqlite.ListMailAccountsPageByCreatedAtAscAll(ctx, sqlitedb.ListMailAccountsPageByCreatedAtAscAllParams{
+			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
+			Provider: p.Provider, GroupID: p.GroupID,
+			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
+		})
+		return rows, err
+	case "created_at/desc/inbox":
 		rows, err := s.sqlite.ListMailAccountsPageByCreatedAtDesc(ctx, sqlitedb.ListMailAccountsPageByCreatedAtDescParams{
 			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
 			Provider: p.Provider, GroupID: p.GroupID,
 			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
 		})
 		return rows, err
-	case "last_refresh_at/asc":
+	case "created_at/desc/all":
+		rows, err := s.sqlite.ListMailAccountsPageByCreatedAtDescAll(ctx, sqlitedb.ListMailAccountsPageByCreatedAtDescAllParams{
+			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
+			Provider: p.Provider, GroupID: p.GroupID,
+			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
+		})
+		return rows, err
+	case "last_refresh_at/asc/inbox":
 		rows, err := s.sqlite.ListMailAccountsPageByLastRefreshAtAsc(ctx, sqlitedb.ListMailAccountsPageByLastRefreshAtAscParams{
 			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
 			Provider: p.Provider, GroupID: p.GroupID,
 			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
 		})
 		return rows, err
-	case "last_refresh_at/desc":
+	case "last_refresh_at/asc/all":
+		rows, err := s.sqlite.ListMailAccountsPageByLastRefreshAtAscAll(ctx, sqlitedb.ListMailAccountsPageByLastRefreshAtAscAllParams{
+			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
+			Provider: p.Provider, GroupID: p.GroupID,
+			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
+		})
+		return rows, err
+	case "last_refresh_at/desc/inbox":
 		rows, err := s.sqlite.ListMailAccountsPageByLastRefreshAtDesc(ctx, sqlitedb.ListMailAccountsPageByLastRefreshAtDescParams{
+			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
+			Provider: p.Provider, GroupID: p.GroupID,
+			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
+		})
+		return rows, err
+	case "last_refresh_at/desc/all":
+		rows, err := s.sqlite.ListMailAccountsPageByLastRefreshAtDescAll(ctx, sqlitedb.ListMailAccountsPageByLastRefreshAtDescAllParams{
 			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
 			Provider: p.Provider, GroupID: p.GroupID,
 			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
@@ -166,57 +222,113 @@ func (s *Store) listAccountsSQLite(ctx context.Context, key string, p sqliteFilt
 
 func (s *Store) listAccountsPostgres(ctx context.Context, key string, p postgresFilterParams) ([]postgresdb.MailAccount, error) {
 	switch key {
-	case "sort_order/asc":
+	case "sort_order/asc/inbox":
 		rows, err := s.postgres.ListMailAccountsPageBySortOrderAsc(ctx, postgresdb.ListMailAccountsPageBySortOrderAscParams{
 			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
 			Provider: p.Provider, GroupID: p.GroupID,
 			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
 		})
 		return rows, err
-	case "sort_order/desc":
+	case "sort_order/asc/all":
+		rows, err := s.postgres.ListMailAccountsPageBySortOrderAscAll(ctx, postgresdb.ListMailAccountsPageBySortOrderAscAllParams{
+			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
+			Provider: p.Provider, GroupID: p.GroupID,
+			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
+		})
+		return rows, err
+	case "sort_order/desc/inbox":
 		rows, err := s.postgres.ListMailAccountsPageBySortOrderDesc(ctx, postgresdb.ListMailAccountsPageBySortOrderDescParams{
 			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
 			Provider: p.Provider, GroupID: p.GroupID,
 			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
 		})
 		return rows, err
-	case "email/asc":
+	case "sort_order/desc/all":
+		rows, err := s.postgres.ListMailAccountsPageBySortOrderDescAll(ctx, postgresdb.ListMailAccountsPageBySortOrderDescAllParams{
+			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
+			Provider: p.Provider, GroupID: p.GroupID,
+			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
+		})
+		return rows, err
+	case "email/asc/inbox":
 		rows, err := s.postgres.ListMailAccountsPageByEmailAsc(ctx, postgresdb.ListMailAccountsPageByEmailAscParams{
 			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
 			Provider: p.Provider, GroupID: p.GroupID,
 			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
 		})
 		return rows, err
-	case "email/desc":
+	case "email/asc/all":
+		rows, err := s.postgres.ListMailAccountsPageByEmailAscAll(ctx, postgresdb.ListMailAccountsPageByEmailAscAllParams{
+			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
+			Provider: p.Provider, GroupID: p.GroupID,
+			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
+		})
+		return rows, err
+	case "email/desc/inbox":
 		rows, err := s.postgres.ListMailAccountsPageByEmailDesc(ctx, postgresdb.ListMailAccountsPageByEmailDescParams{
 			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
 			Provider: p.Provider, GroupID: p.GroupID,
 			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
 		})
 		return rows, err
-	case "created_at/asc":
+	case "email/desc/all":
+		rows, err := s.postgres.ListMailAccountsPageByEmailDescAll(ctx, postgresdb.ListMailAccountsPageByEmailDescAllParams{
+			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
+			Provider: p.Provider, GroupID: p.GroupID,
+			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
+		})
+		return rows, err
+	case "created_at/asc/inbox":
 		rows, err := s.postgres.ListMailAccountsPageByCreatedAtAsc(ctx, postgresdb.ListMailAccountsPageByCreatedAtAscParams{
 			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
 			Provider: p.Provider, GroupID: p.GroupID,
 			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
 		})
 		return rows, err
-	case "created_at/desc":
+	case "created_at/asc/all":
+		rows, err := s.postgres.ListMailAccountsPageByCreatedAtAscAll(ctx, postgresdb.ListMailAccountsPageByCreatedAtAscAllParams{
+			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
+			Provider: p.Provider, GroupID: p.GroupID,
+			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
+		})
+		return rows, err
+	case "created_at/desc/inbox":
 		rows, err := s.postgres.ListMailAccountsPageByCreatedAtDesc(ctx, postgresdb.ListMailAccountsPageByCreatedAtDescParams{
 			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
 			Provider: p.Provider, GroupID: p.GroupID,
 			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
 		})
 		return rows, err
-	case "last_refresh_at/asc":
+	case "created_at/desc/all":
+		rows, err := s.postgres.ListMailAccountsPageByCreatedAtDescAll(ctx, postgresdb.ListMailAccountsPageByCreatedAtDescAllParams{
+			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
+			Provider: p.Provider, GroupID: p.GroupID,
+			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
+		})
+		return rows, err
+	case "last_refresh_at/asc/inbox":
 		rows, err := s.postgres.ListMailAccountsPageByLastRefreshAtAsc(ctx, postgresdb.ListMailAccountsPageByLastRefreshAtAscParams{
 			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
 			Provider: p.Provider, GroupID: p.GroupID,
 			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
 		})
 		return rows, err
-	case "last_refresh_at/desc":
+	case "last_refresh_at/asc/all":
+		rows, err := s.postgres.ListMailAccountsPageByLastRefreshAtAscAll(ctx, postgresdb.ListMailAccountsPageByLastRefreshAtAscAllParams{
+			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
+			Provider: p.Provider, GroupID: p.GroupID,
+			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
+		})
+		return rows, err
+	case "last_refresh_at/desc/inbox":
 		rows, err := s.postgres.ListMailAccountsPageByLastRefreshAtDesc(ctx, postgresdb.ListMailAccountsPageByLastRefreshAtDescParams{
+			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
+			Provider: p.Provider, GroupID: p.GroupID,
+			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,
+		})
+		return rows, err
+	case "last_refresh_at/desc/all":
+		rows, err := s.postgres.ListMailAccountsPageByLastRefreshAtDescAll(ctx, postgresdb.ListMailAccountsPageByLastRefreshAtDescAllParams{
 			TenantID: p.TenantID, Status: p.Status, RefreshStatus: p.RefreshStatus, HealthStatus: p.HealthStatus,
 			Provider: p.Provider, GroupID: p.GroupID,
 			Q: p.Q, RowLimit: p.RowLimit, RowOffset: p.RowOffset,

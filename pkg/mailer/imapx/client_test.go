@@ -352,23 +352,24 @@ func TestMarkRead(t *testing.T) {
 
 // 删除必须是「打 \Deleted + EXPUNGE」两步。只打标记的话邮件还在，
 // 用户会以为没删掉。
-// 未读检查只数收件箱;「全部标已读」必须覆盖所有可选文件夹,
+// 未读检查收件箱与垃圾箱分开数;「全部标已读」必须覆盖所有可选文件夹,
 // 空文件夹也不能因为 STORE 1:* 报错。
 func TestUnreadCountAndMarkAllRead(t *testing.T) {
 	ts := newTestServer(t, map[string][]string{
 		"INBOX":   {makeMessage("a", "1"), makeMessage("b", "2")},
+		"Junk":    {makeMessage("j1", "4"), makeMessage("j2", "5"), makeMessage("j3", "6")},
 		"Sent":    {makeMessage("c", "3")},
 		"Archive": nil,
 	})
 	client := ts.client()
 	cred := testCred()
 
-	count, err := client.UnreadCount(context.Background(), cred)
+	counts, err := client.UnreadCount(context.Background(), cred)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if count != 2 {
-		t.Fatalf("收件箱未读数 = %d,期望 2", count)
+	if counts.Inbox != 2 || counts.Junk != 3 {
+		t.Fatalf("未读数 = %+v,期望收件箱 2 垃圾箱 3", counts)
 	}
 
 	if err := client.MarkAllRead(context.Background(), cred); err != nil {
@@ -385,8 +386,7 @@ func TestUnreadCountAndMarkAllRead(t *testing.T) {
 	}
 }
 
-// 手动刷新列表时顺带取未读：同一个会话里完成。
-// 非收件箱不查，避免把垃圾箱的未读数当成收件箱的写回库里。
+// 手动刷新列表时顺带取未读：同一个会话里完成，收件箱与垃圾箱分开返回。
 func TestListWithUnread(t *testing.T) {
 	ts := newTestServer(t, map[string][]string{
 		"INBOX": {makeMessage("a", "1"), makeMessage("b", "2")},
@@ -403,17 +403,8 @@ func TestListWithUnread(t *testing.T) {
 	if len(res.Messages) != 2 {
 		t.Fatalf("列表条数 = %d,期望 2", len(res.Messages))
 	}
-	if res.Unread == nil || *res.Unread != 2 {
-		t.Fatalf("未读数 = %v,期望 2", res.Unread)
-	}
-
-	res, err = client.ListWithUnread(context.Background(), cred,
-		mailer.ListOptions{Folder: mailer.FolderJunk, Top: 10})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Unread != nil {
-		t.Fatalf("垃圾箱不该返回未读数,实际 %d", *res.Unread)
+	if res.Unread == nil || res.Unread.Inbox != 2 || res.Unread.Junk != 1 {
+		t.Fatalf("未读数 = %+v,期望收件箱 2 垃圾箱 1", res.Unread)
 	}
 }
 

@@ -555,7 +555,11 @@ func TestUnreadSortParity(t *testing.T) {
 		ctx := context.Background()
 		tenantID := seed(t, e.store)
 		ids := seedAccounts(t, e.store, tenantID, "alpha@qq.com", "beta@qq.com", "gamma@qq.com")
-		if err := e.store.UpdateMailAccountUnread(ctx, tenantID, ids[1], 3); err != nil {
+		if err := e.store.UpdateMailAccountUnread(ctx, tenantID, ids[1], 3, 0); err != nil {
+			t.Fatalf("%s: %v", e.name, err)
+		}
+		// gamma 只有垃圾箱未读：收件箱口径下不置顶，「已收信」口径下置顶。
+		if err := e.store.UpdateMailAccountUnread(ctx, tenantID, ids[2], 0, 2); err != nil {
 			t.Fatalf("%s: %v", e.name, err)
 		}
 
@@ -571,35 +575,53 @@ func TestUnreadSortParity(t *testing.T) {
 		}
 		want := []string{"beta@qq.com", "alpha@qq.com", "gamma@qq.com"}
 		if !reflect.DeepEqual(emails, want) {
-			t.Errorf("%s: 未读置顶顺序为 %v,期望 %v", e.name, emails, want)
+			t.Errorf("%s: 收件箱口径未读置顶顺序为 %v,期望 %v", e.name, emails, want)
 		}
 		if rows[0].UnreadCount != 3 {
 			t.Errorf("%s: 未读数未写回: %d", e.name, rows[0].UnreadCount)
 		}
 
-		// 标已读后的扣减必须夹到 0,两个引擎用 MAX / GREATEST 各写一份。
-		if err := e.store.UpdateMailAccountUnread(ctx, tenantID, ids[0], 5); err != nil {
+		rows, err = e.store.ListMailAccountsPage(ctx, tenantID, model.AccountFilter{
+			Sort: "email", Order: "asc", UnreadScope: "all",
+		})
+		if err != nil {
 			t.Fatalf("%s: %v", e.name, err)
 		}
-		if err := e.store.DecrementMailAccountUnread(ctx, tenantID, ids[0], 2); err != nil {
+		emails = emails[:0]
+		for _, r := range rows {
+			emails = append(emails, r.Email)
+		}
+		want = []string{"beta@qq.com", "gamma@qq.com", "alpha@qq.com"}
+		if !reflect.DeepEqual(emails, want) {
+			t.Errorf("%s: 已收信口径未读置顶顺序为 %v,期望 %v", e.name, emails, want)
+		}
+		if rows[1].JunkUnreadCount != 2 {
+			t.Errorf("%s: 垃圾箱未读数未写回: %d", e.name, rows[1].JunkUnreadCount)
+		}
+
+		// 标已读后的扣减必须夹到 0,两个引擎用 MAX / GREATEST 各写一份。
+		if err := e.store.UpdateMailAccountUnread(ctx, tenantID, ids[0], 5, 4); err != nil {
+			t.Fatalf("%s: %v", e.name, err)
+		}
+		if err := e.store.DecrementMailAccountUnread(ctx, tenantID, ids[0], 2, 3); err != nil {
 			t.Fatalf("%s: %v", e.name, err)
 		}
 		account, err := e.store.GetMailAccount(ctx, tenantID, ids[0])
 		if err != nil {
 			t.Fatalf("%s: %v", e.name, err)
 		}
-		if account.UnreadCount != 3 {
-			t.Errorf("%s: 扣减后未读数 = %d,期望 3", e.name, account.UnreadCount)
+		if account.UnreadCount != 3 || account.JunkUnreadCount != 1 {
+			t.Errorf("%s: 扣减后未读数 = 收件箱 %d 垃圾箱 %d,期望 3 / 1", e.name, account.UnreadCount, account.JunkUnreadCount)
 		}
-		if err := e.store.DecrementMailAccountUnread(ctx, tenantID, ids[0], 10); err != nil {
+		if err := e.store.DecrementMailAccountUnread(ctx, tenantID, ids[0], 10, 10); err != nil {
 			t.Fatalf("%s: %v", e.name, err)
 		}
 		account, err = e.store.GetMailAccount(ctx, tenantID, ids[0])
 		if err != nil {
 			t.Fatalf("%s: %v", e.name, err)
 		}
-		if account.UnreadCount != 0 {
-			t.Errorf("%s: 未读数应夹到 0,实际 %d", e.name, account.UnreadCount)
+		if account.UnreadCount != 0 || account.JunkUnreadCount != 0 {
+			t.Errorf("%s: 未读数应夹到 0,实际收件箱 %d 垃圾箱 %d", e.name, account.UnreadCount, account.JunkUnreadCount)
 		}
 	}
 }

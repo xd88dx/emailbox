@@ -63,8 +63,10 @@ export interface MailAccount {
   health_error_kind: string;
   health_error: string;
   health_checked_at: string | null;
-  // 收信检查得到的收件箱未读数,不是实时值:只有刷新任务跑过才更新。
+  // 收信检查得到的收件箱、垃圾箱未读数,不是实时值:只有刷新任务跑过才更新。
+  // 分开给是因为角标按本机偏好显示（收件箱口径或已收信口径），前端自己算。
   unread_count: number;
+  junk_unread_count: number;
   unread_checked_at: string | null;
   created_at: string;
   updated_at: string;
@@ -98,6 +100,9 @@ export interface AccountFilterParams {
   provider?: string;
   sort?: "sort_order" | "email" | "created_at" | "last_refresh_at";
   order?: "asc" | "desc";
+  // 未读置顶口径，与本机信箱偏好一致：inbox 只看收件箱，all 看收件箱+垃圾箱。
+  // 偏好只存浏览器本地，每次请求账号列表时带上，后端不存。
+  unread_scope?: "inbox" | "all";
   page?: number;
   limit?: number;
 }

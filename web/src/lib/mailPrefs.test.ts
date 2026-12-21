@@ -3,6 +3,7 @@ import {
   ACCOUNT_SORT_OPTIONS,
   DEFAULT_FOLDER_OPTIONS,
   DELETE_MODE_OPTIONS,
+  displayUnreadCount,
   normalizeAccountSort,
   normalizeDefaultFolder,
   normalizeDeleteMode,
@@ -35,6 +36,12 @@ describe("信箱偏好", () => {
   it("两个合法值原样保留", () => {
     expect(normalizeDefaultFolder("inbox")).toBe("inbox");
     expect(normalizeDefaultFolder("all")).toBe("all");
+  });
+
+  it("角标口径跟偏好走：已收信相加，收件箱只看收件箱", () => {
+    expect(displayUnreadCount({ inbox: 1, junk: 3 }, "all")).toBe(4);
+    expect(displayUnreadCount({ inbox: 1, junk: 3 }, "inbox")).toBe(1);
+    expect(displayUnreadCount({ inbox: 0, junk: 3 }, "inbox")).toBe(0);
   });
 
   it("写入会落盘到 localStorage", () => {
@@ -94,6 +101,12 @@ describe("邮箱排序规则偏好", () => {
     expect(normalizeAccountSort("email")).toBe("email");
   });
 
+  it("角标口径跟偏好走：已收信相加，收件箱只看收件箱", () => {
+    expect(displayUnreadCount({ inbox: 1, junk: 3 }, "all")).toBe(4);
+    expect(displayUnreadCount({ inbox: 1, junk: 3 }, "inbox")).toBe(1);
+    expect(displayUnreadCount({ inbox: 0, junk: 3 }, "inbox")).toBe(0);
+  });
+
   it("写入会落盘到 localStorage", () => {
     setAccountSort("email");
     expect(localStorage.getItem("emailbox.mail.accountSort")).toBe("email");
@@ -119,6 +132,12 @@ describe("删除偏好", () => {
 
   it("purge 原样保留", () => {
     expect(normalizeDeleteMode("purge")).toBe("purge");
+  });
+
+  it("角标口径跟偏好走：已收信相加，收件箱只看收件箱", () => {
+    expect(displayUnreadCount({ inbox: 1, junk: 3 }, "all")).toBe(4);
+    expect(displayUnreadCount({ inbox: 1, junk: 3 }, "inbox")).toBe(1);
+    expect(displayUnreadCount({ inbox: 0, junk: 3 }, "inbox")).toBe(0);
   });
 
   it("写入会落盘到 localStorage", () => {

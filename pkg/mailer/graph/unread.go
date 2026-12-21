@@ -20,29 +20,41 @@ type graphPage struct {
 // UnreadCount 实现 mailer.UnreadCounter。
 //
 // unreadItemCount 是 Graph 维护的聚合值,不需要把邮件列出来再数。
-func (c *Client) UnreadCount(ctx context.Context, cred mailer.Credential) (int, error) {
-	return withSession(ctx, c, cred, func(ctx context.Context, s *session) (int, error) {
-		count, err := c.inboxUnread(ctx, s)
-		if err != nil {
-			return 0, err
-		}
-		if count == nil {
-			return 0, nil
-		}
-		return *count, nil
+// 收件箱与垃圾箱分开查、分开返回：列表角标按用户本机偏好决定显示
+// 收件箱数还是两者之和（「已收信」口径），协议层不替前端做这个决定。
+func (c *Client) UnreadCount(ctx context.Context, cred mailer.Credential) (mailer.UnreadCounts, error) {
+	return withSession(ctx, c, cred, func(ctx context.Context, s *session) (mailer.UnreadCounts, error) {
+		return c.unreadCounts(ctx, s)
 	})
 }
 
-// inboxUnread 在已有会话里取收件箱未读数，供列表顺带查询复用。
-func (c *Client) inboxUnread(ctx context.Context, s *session) (*int, error) {
+// unreadCounts 在已有会话里取收件箱+垃圾箱未读数，供列表顺带查询复用。
+// 任一文件夹查不到都整体报错：只报一半会让角标与点进去看到的对不上，
+// 且无从分辨是真没有还是没查到。
+func (c *Client) unreadCounts(ctx context.Context, s *session) (mailer.UnreadCounts, error) {
+	inbox, err := c.folderUnread(ctx, s, "inbox")
+	if err != nil {
+		return mailer.UnreadCounts{}, err
+	}
+	junk, err := c.folderUnread(ctx, s, "junkemail")
+	if err != nil {
+		return mailer.UnreadCounts{}, err
+	}
+	return mailer.UnreadCounts{Inbox: inbox, Junk: junk}, nil
+}
+
+func (c *Client) folderUnread(ctx context.Context, s *session, folder string) (int, error) {
 	var out struct {
 		UnreadItemCount *int `json:"unreadItemCount"`
 	}
 	if err := c.doJSON(ctx, s, "GET",
-		"/me/mailFolders/inbox?$select=unreadItemCount", nil, &out); err != nil {
-		return nil, err
+		"/me/mailFolders/"+folder+"?$select=unreadItemCount", nil, &out); err != nil {
+		return 0, err
 	}
-	return out.UnreadItemCount, nil
+	if out.UnreadItemCount == nil {
+		return 0, nil
+	}
+	return *out.UnreadItemCount, nil
 }
 
 // MarkAllRead 实现 mailer.AllReadMarker:遍历全部 mailFolders,

@@ -287,13 +287,13 @@ func (s *MessageService) listAll(
 	ctx context.Context, tenantID, accountID string, client mailer.Client,
 	record func(error), cred mailer.Credential, opt mailer.ListOptions,
 	wantUnread, cacheable bool, gen uint64,
-) (*MessageListResult, *int, error) {
+) (*MessageListResult, *mailer.UnreadCounts, error) {
 	folders := []mailer.Folder{mailer.FolderInbox, mailer.FolderJunk}
 	// 两个邮件夹互不依赖,各自从会话池取一条连接并行拉。串行时一次
 	// folder=all 要付两遍网络往返,这是「全部邮件」比收件箱慢一倍的原因。
 	type folderResult struct {
 		messages []mailer.Message
-		unread   *int
+		unread   *mailer.UnreadCounts
 		err      error
 	}
 	results := make([]folderResult, len(folders))
@@ -314,7 +314,7 @@ func (s *MessageService) listAll(
 
 	parts := make([][]mailer.Message, len(folders))
 	var firstErr error
-	var unread *int
+	var unread *mailer.UnreadCounts
 	// 成功拉到的每个文件夹也按单文件夹的键各存一份：下一次切到「收件箱」或
 	// 「垃圾箱」时直接命中，不必为同一批邮件再打一次上游。键里的 top 与上面
 	// 单文件夹取数用的 top 是同一个值，读取端按同一个式子拼键。
@@ -380,7 +380,7 @@ func mergeFolders(inbox, junk []mailer.Message) []mailer.Message {
 func listMessages(
 	ctx context.Context, client mailer.Client, cred mailer.Credential,
 	opt mailer.ListOptions, wantUnread bool,
-) ([]mailer.Message, *int, error) {
+) ([]mailer.Message, *mailer.UnreadCounts, error) {
 	if wantUnread {
 		if lister, ok := client.(mailer.UnreadLister); ok {
 			result, err := lister.ListWithUnread(ctx, cred, opt)
@@ -391,18 +391,18 @@ func listMessages(
 	return messages, nil, err
 }
 
-// rememberUnread 把列表顺带查到的收件箱未读数写回账号。
+// rememberUnread 把列表顺带查到的未读数（收件箱+垃圾箱）写回账号。
 //
 // 写回失败只记日志：列表已经拿到了，不能因为一个缓存值没记上就让用户看不到信。
 func (s *MessageService) rememberUnread(
-	ctx context.Context, tenantID, accountID string, unread *int,
+	ctx context.Context, tenantID, accountID string, unread *mailer.UnreadCounts,
 ) {
 	if unread == nil {
 		return
 	}
-	if err := s.store.UpdateMailAccountUnread(ctxDetached(ctx), tenantID, accountID, *unread); err != nil &&
+	if err := s.store.UpdateMailAccountUnread(ctxDetached(ctx), tenantID, accountID, unread.Inbox, unread.Junk); err != nil &&
 		!errors.Is(err, repo.ErrNotFound) {
-		slog.Warn("写回收件箱未读数失败", "account_id", accountID, "error", err)
+		slog.Warn("写回未读数失败", "account_id", accountID, "error", err)
 	}
 }
 
@@ -466,23 +466,30 @@ func (s *MessageService) MarkRead(
 	return result, nil
 }
 
-// adjustUnreadAfterBatch 扣掉批量操作里成功处理掉的收件箱未读邮件。
+// adjustUnreadAfterBatch 扣掉批量操作里成功处理掉的未读邮件，按文件夹分开扣。
 //
 // 标已读和删除都会让一封信从「未读」里消失。邮件本身由客户端在选中时标注
 // WasUnread,服务层只做近似修正;下一次收信检查仍以服务端结果为准。
+// 已删除里的信不计入任何口径，在那里标已读/删除不扣数。
 func (s *MessageService) adjustUnreadAfterBatch(
 	ctx context.Context, tenantID, accountID string, items []mailer.ItemResult,
 ) {
-	unread := 0
+	inbox, junk := 0, 0
 	for _, item := range items {
-		if item.OK && item.Ref.WasUnread && item.Ref.Folder == mailer.FolderInbox {
-			unread++
+		if !item.OK || !item.Ref.WasUnread {
+			continue
+		}
+		switch item.Ref.Folder {
+		case mailer.FolderInbox:
+			inbox++
+		case mailer.FolderJunk:
+			junk++
 		}
 	}
-	if unread == 0 {
+	if inbox == 0 && junk == 0 {
 		return
 	}
-	if err := s.store.DecrementMailAccountUnread(ctxDetached(ctx), tenantID, accountID, unread); err != nil &&
+	if err := s.store.DecrementMailAccountUnread(ctxDetached(ctx), tenantID, accountID, inbox, junk); err != nil &&
 		!errors.Is(err, repo.ErrNotFound) {
 		slog.Warn("扣减未读数失败", "account_id", accountID, "error", err)
 	}

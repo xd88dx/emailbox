@@ -22,6 +22,7 @@ export interface RecentItem {
   errorKind: string;
   error: string;
   unread?: number;
+  unreadJunk?: number;
 }
 
 interface JobProgress {
@@ -232,6 +233,7 @@ export const useJobStore = create<JobState>((set, get) => {
             errorKind: payload.error_kind,
             error: payload.error,
             unread: payload.unread,
+            unreadJunk: payload.unread_junk,
           });
           scheduleFlush();
         });
@@ -287,12 +289,20 @@ export const useJobStore = create<JobState>((set, get) => {
       // 还没刷出去的 item 里也可能带着这个账号的未读快照，
       // 一并清掉，否则 100ms 后 flush 会把刚清掉的数字盖回来。
       for (const item of pending.items) {
-        if (item.accountID === accountID) item.unread = undefined;
+        if (item.accountID === accountID) {
+          item.unread = undefined;
+          item.unreadJunk = undefined;
+        }
       }
       set((state) => {
         const item = state.byAccount[accountID];
         if (!item || item.unread === undefined) return state;
-        return { byAccount: { ...state.byAccount, [accountID]: { ...item, unread: undefined } } };
+        return {
+          byAccount: {
+            ...state.byAccount,
+            [accountID]: { ...item, unread: undefined, unreadJunk: undefined },
+          },
+        };
       });
     },
 

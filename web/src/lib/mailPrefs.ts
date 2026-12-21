@@ -68,6 +68,18 @@ export function setDefaultFolder(folder: DefaultFolder) {
 
 // 只存「打开时停在哪个分类」这一个偏好。邮件栏里点标签翻分类不改它——
 // 用户临时看一眼别的分类，不该把下次打开的位置也一起改掉。
+// 账号列表角标显示哪个口径的未读数，与默认打开分类共用同一份偏好：
+// 选「已收信」就把收件箱+垃圾箱相加，选「收件箱」只显示收件箱。
+// 后端分开存两个原始数、偏好只存本机，所以切换偏好后数字立刻跟着变，
+// 不用重新刷新；请求账号列表时把偏好作为 unread_scope 带上，
+// 后端的「有未读置顶」排序也按同一口径算。
+export function displayUnreadCount(
+  counts: { inbox: number; junk: number },
+  scope: DefaultFolder,
+): number {
+  return scope === "all" ? counts.inbox + counts.junk : counts.inbox;
+}
+
 export function useDefaultFolder(): [DefaultFolder, (folder: DefaultFolder) => void] {
   const folder = useSyncExternalStore(subscribe, read, () => FALLBACK);
   return [folder, setDefaultFolder];
@@ -118,9 +130,9 @@ export function useShowReadFilter(): [boolean, (visible: boolean) => void] {
 
 // 邮箱列表的排序规则。只提供两个键：后端对这两个键的 asc/desc 查询都是现成的
 // （ListMailAccountsPageByCreatedAt* / ListMailAccountsPageByEmail*）。
-// 「有未读的邮箱排最前」不是这个偏好的一部分——它硬编码在后端 ORDER BY 的
-// (unread_count > 0) DESC 前缀里，无论选哪个键，列表都是未读区域 + 默认区域
-// 两个分区，各自按这里选的键排。
+// 「有未读的邮箱排最前」不是这个偏好的一部分——它在后端 ORDER BY 的未读
+// 前缀里（口径由请求时带的 unread_scope 决定，与信箱偏好一致），无论选
+// 哪个键，列表都是未读区域 + 默认区域两个分区，各自按这里选的键排。
 export type AccountSortRule = "created_at" | "email";
 
 export const ACCOUNT_SORT_OPTIONS: {

@@ -262,8 +262,9 @@ func mapSQLiteAccount(a sqlitedb.MailAccount) *model.MailAccount {
 		RefreshTokenUpdatedAt: timePtr(a.RefreshTokenUpdatedAt),
 		HealthStatus:          model.HealthStatus(a.HealthStatus), HealthErrorKind: a.HealthErrorKind,
 		HealthError: a.HealthError, HealthCheckedAt: timePtr(a.HealthCheckedAt),
-		UnreadCount: int(a.UnreadCount), UnreadCheckedAt: timePtr(a.UnreadCheckedAt),
-		CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt, DeletedAt: timePtr(a.DeletedAt),
+		UnreadCount: int(a.UnreadCount), JunkUnreadCount: int(a.JunkUnreadCount),
+		UnreadCheckedAt: timePtr(a.UnreadCheckedAt),
+		CreatedAt:       a.CreatedAt, UpdatedAt: a.UpdatedAt, DeletedAt: timePtr(a.DeletedAt),
 	}
 }
 
@@ -282,8 +283,9 @@ func mapPostgresAccount(a postgresdb.MailAccount) *model.MailAccount {
 		RefreshTokenUpdatedAt: timePtr(a.RefreshTokenUpdatedAt),
 		HealthStatus:          model.HealthStatus(a.HealthStatus), HealthErrorKind: a.HealthErrorKind,
 		HealthError: a.HealthError, HealthCheckedAt: timePtr(a.HealthCheckedAt),
-		UnreadCount: int(a.UnreadCount), UnreadCheckedAt: timePtr(a.UnreadCheckedAt),
-		CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt, DeletedAt: timePtr(a.DeletedAt),
+		UnreadCount: int(a.UnreadCount), JunkUnreadCount: int(a.JunkUnreadCount),
+		UnreadCheckedAt: timePtr(a.UnreadCheckedAt),
+		CreatedAt:       a.CreatedAt, UpdatedAt: a.UpdatedAt, DeletedAt: timePtr(a.DeletedAt),
 	}
 }
 
@@ -345,16 +347,16 @@ func (s *Store) UpdateMailAccountRefreshResult(ctx context.Context, tenantID, id
 //
 // 标记已读之后也用它清零。同样是窄更新:整行改写会把用户正在编辑的
 // 分组、备注、代理一起覆盖掉。
-func (s *Store) UpdateMailAccountUnread(ctx context.Context, tenantID, id string, count int) error {
+func (s *Store) UpdateMailAccountUnread(ctx context.Context, tenantID, id string, inboxCount, junkCount int) error {
 	var n int64
 	var e error
 	if s.driver == "sqlite" {
 		n, e = s.sqlite.UpdateMailAccountUnread(ctx, sqlitedb.UpdateMailAccountUnreadParams{
-			UnreadCount: int64(count), TenantID: tenantID, ID: id,
+			UnreadCount: int64(inboxCount), JunkUnreadCount: int64(junkCount), TenantID: tenantID, ID: id,
 		})
 	} else {
 		n, e = s.postgres.UpdateMailAccountUnread(ctx, postgresdb.UpdateMailAccountUnreadParams{
-			UnreadCount: int32(count), TenantID: tenantID, ID: id,
+			UnreadCount: int32(inboxCount), JunkUnreadCount: int32(junkCount), TenantID: tenantID, ID: id,
 		})
 	}
 	return rowsAffected(n, e)
@@ -364,16 +366,16 @@ func (s *Store) UpdateMailAccountUnread(ctx context.Context, tenantID, id string
 //
 // 用 SQL 的 MAX/GREATEST 夹到 0,并且是窄更新;不碰 unread_checked_at,
 // 让下一次收信检查仍然照常执行(这个数没有经过上游确认)。
-func (s *Store) DecrementMailAccountUnread(ctx context.Context, tenantID, id string, amount int) error {
+func (s *Store) DecrementMailAccountUnread(ctx context.Context, tenantID, id string, inboxAmount, junkAmount int) error {
 	var n int64
 	var e error
 	if s.driver == "sqlite" {
 		n, e = s.sqlite.DecrementMailAccountUnread(ctx, sqlitedb.DecrementMailAccountUnreadParams{
-			Amount: int64(amount), TenantID: tenantID, ID: id,
+			InboxAmount: int64(inboxAmount), JunkAmount: int64(junkAmount), TenantID: tenantID, ID: id,
 		})
 	} else {
 		n, e = s.postgres.DecrementMailAccountUnread(ctx, postgresdb.DecrementMailAccountUnreadParams{
-			Amount: int32(amount), TenantID: tenantID, ID: id,
+			InboxAmount: int32(inboxAmount), JunkAmount: int32(junkAmount), TenantID: tenantID, ID: id,
 		})
 	}
 	return rowsAffected(n, e)

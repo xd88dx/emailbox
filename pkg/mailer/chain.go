@@ -228,12 +228,12 @@ func (c *Chain) RefreshToken(ctx context.Context, cred Credential) error {
 	return err
 }
 
-// UnreadCount 按通道顺序查询收件箱未读数。
-func (c *Chain) UnreadCount(ctx context.Context, cred Credential) (int, error) {
-	return runChain(ctx, c, cred, func(client Client) (int, error) {
+// UnreadCount 按通道顺序查询收件箱与垃圾箱未读数。
+func (c *Chain) UnreadCount(ctx context.Context, cred Credential) (UnreadCounts, error) {
+	return runChain(ctx, c, cred, func(client Client) (UnreadCounts, error) {
 		counter, ok := client.(UnreadCounter)
 		if !ok {
-			return 0, newError(ErrKindProviderError, client.Channel(), "当前通道不支持未读检查", nil)
+			return UnreadCounts{}, newError(ErrKindProviderError, client.Channel(), "当前通道不支持未读检查", nil)
 		}
 		return counter.UnreadCount(ctx, cred)
 	})

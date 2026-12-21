@@ -208,13 +208,21 @@ type Querier interface {
 	ListJobsPage(ctx context.Context, arg ListJobsPageParams) ([]Job, error)
 	ListMailAccountsByIDs(ctx context.Context, arg ListMailAccountsByIDsParams) ([]MailAccount, error)
 	ListMailAccountsPageByCreatedAtAsc(ctx context.Context, arg ListMailAccountsPageByCreatedAtAscParams) ([]MailAccount, error)
+	ListMailAccountsPageByCreatedAtAscAll(ctx context.Context, arg ListMailAccountsPageByCreatedAtAscAllParams) ([]MailAccount, error)
 	ListMailAccountsPageByCreatedAtDesc(ctx context.Context, arg ListMailAccountsPageByCreatedAtDescParams) ([]MailAccount, error)
+	ListMailAccountsPageByCreatedAtDescAll(ctx context.Context, arg ListMailAccountsPageByCreatedAtDescAllParams) ([]MailAccount, error)
 	ListMailAccountsPageByEmailAsc(ctx context.Context, arg ListMailAccountsPageByEmailAscParams) ([]MailAccount, error)
+	ListMailAccountsPageByEmailAscAll(ctx context.Context, arg ListMailAccountsPageByEmailAscAllParams) ([]MailAccount, error)
 	ListMailAccountsPageByEmailDesc(ctx context.Context, arg ListMailAccountsPageByEmailDescParams) ([]MailAccount, error)
+	ListMailAccountsPageByEmailDescAll(ctx context.Context, arg ListMailAccountsPageByEmailDescAllParams) ([]MailAccount, error)
 	ListMailAccountsPageByLastRefreshAtAsc(ctx context.Context, arg ListMailAccountsPageByLastRefreshAtAscParams) ([]MailAccount, error)
+	ListMailAccountsPageByLastRefreshAtAscAll(ctx context.Context, arg ListMailAccountsPageByLastRefreshAtAscAllParams) ([]MailAccount, error)
 	ListMailAccountsPageByLastRefreshAtDesc(ctx context.Context, arg ListMailAccountsPageByLastRefreshAtDescParams) ([]MailAccount, error)
+	ListMailAccountsPageByLastRefreshAtDescAll(ctx context.Context, arg ListMailAccountsPageByLastRefreshAtDescAllParams) ([]MailAccount, error)
 	ListMailAccountsPageBySortOrderAsc(ctx context.Context, arg ListMailAccountsPageBySortOrderAscParams) ([]MailAccount, error)
+	ListMailAccountsPageBySortOrderAscAll(ctx context.Context, arg ListMailAccountsPageBySortOrderAscAllParams) ([]MailAccount, error)
 	ListMailAccountsPageBySortOrderDesc(ctx context.Context, arg ListMailAccountsPageBySortOrderDescParams) ([]MailAccount, error)
+	ListMailAccountsPageBySortOrderDescAll(ctx context.Context, arg ListMailAccountsPageBySortOrderDescAllParams) ([]MailAccount, error)
 	// Fetch aliases for many accounts in one round trip to avoid N+1.
 	ListMailAliasesByAccountIDs(ctx context.Context, arg ListMailAliasesByAccountIDsParams) ([]ListMailAliasesByAccountIDsRow, error)
 	ListMailGroups(ctx context.Context, tenantID string) ([]MailGroup, error)
@@ -280,7 +288,7 @@ type Querier interface {
 	// Microsoft rotates refresh tokens. Missing a rotation breaks the account on
 	// the next refresh, so this must be its own statement that cannot be skipped.
 	UpdateMailAccountRefreshToken(ctx context.Context, arg UpdateMailAccountRefreshTokenParams) (int64, error)
-	// Unread check writes only its own two columns: a full-row update would
+	// Unread check writes only its own columns (inbox + junk counts): a full-row update would
 	// overwrite a group/remark/proxy change the user is editing at the same time.
 	UpdateMailAccountUnread(ctx context.Context, arg UpdateMailAccountUnreadParams) (int64, error)
 	UpdateMailGroup(ctx context.Context, arg UpdateMailGroupParams) (int64, error)

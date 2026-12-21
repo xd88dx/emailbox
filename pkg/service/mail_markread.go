@@ -84,7 +84,7 @@ func (s *MarkReadService) Run(ctx context.Context, j model.Job, item model.JobIt
 
 	// 标记成功后未读数必然归零。写回失败只记日志:邮件已经处理完了,
 	// 不能因为一列缓存没更新就把任务记成失败。
-	if err := s.store.UpdateMailAccountUnread(ctxDetached(ctx), j.TenantID, item.AccountID, 0); err != nil &&
+	if err := s.store.UpdateMailAccountUnread(ctxDetached(ctx), j.TenantID, item.AccountID, 0, 0); err != nil &&
 		!errors.Is(err, repo.ErrNotFound) {
 		slog.Warn("清零未读数失败", "account_id", item.AccountID, "error", err)
 	}

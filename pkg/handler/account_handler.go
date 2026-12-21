@@ -29,6 +29,7 @@ func parseAccountFilter(c *echo.Context) model.AccountFilter {
 		RefreshStatus: q.Get("refresh_status"),
 		Provider:      q.Get("provider"),
 		Sort:          q.Get("sort"),
+		UnreadScope:   q.Get("unread_scope"),
 		Order:         q.Get("order"),
 	}
 	if groupID := q.Get("group_id"); groupID != "" {

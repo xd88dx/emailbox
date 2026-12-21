@@ -19,6 +19,7 @@ import (
 // 其余方法保持空实现:这两个任务不该顺带调用 List/Detail/Delete。
 type fakeMailClient struct {
 	unread          int
+	unreadJunk      int
 	marked          bool
 	listCalls       int
 	listUnreadCalls int
@@ -38,8 +39,8 @@ func (f *fakeMailClient) ListWithUnread(
 ) (mailer.ListResult, error) {
 	f.listUnreadCalls++
 	messages, err := f.List(ctx, cred, opt)
-	count := f.unread
-	return mailer.ListResult{Messages: messages, Unread: &count}, err
+	counts := mailer.UnreadCounts{Inbox: f.unread, Junk: f.unreadJunk}
+	return mailer.ListResult{Messages: messages, Unread: &counts}, err
 }
 
 func (f *fakeMailClient) Detail(context.Context, mailer.Credential, mailer.Folder, string, string) (*mailer.Detail, error) {
@@ -64,8 +65,8 @@ func (f *fakeMailClient) Delete(_ context.Context, _ mailer.Credential, items []
 	result.Succeeded = len(items)
 	return result, f.err
 }
-func (f *fakeMailClient) UnreadCount(context.Context, mailer.Credential) (int, error) {
-	return f.unread, f.err
+func (f *fakeMailClient) UnreadCount(context.Context, mailer.Credential) (mailer.UnreadCounts, error) {
+	return mailer.UnreadCounts{Inbox: f.unread, Junk: f.unreadJunk}, f.err
 }
 func (f *fakeMailClient) MarkAllRead(context.Context, mailer.Credential) error {
 	f.marked = true
@@ -156,11 +157,11 @@ func TestMessageListRefreshWritesBackUnread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fake := &fakeMailClient{unread: 4}
+	fake := &fakeMailClient{unread: 4, unreadJunk: 3}
 	messages := service.NewMessageService(store, cipher, quota.NewService(store), service.ChainOptions{}).
 		WithChainFactory(func(*model.MailAccount) mailer.Client { return fake })
 	ctx := context.Background()
-	if err := store.UpdateMailAccountUnread(ctx, tenantID, created.ID, 9); err != nil {
+	if err := store.UpdateMailAccountUnread(ctx, tenantID, created.ID, 9, 9); err != nil {
 		t.Fatal(err)
 	}
 
@@ -185,8 +186,8 @@ func TestMessageListRefreshWritesBackUnread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored.UnreadCount != 4 {
-		t.Fatalf("刷新后未读数 = %d,期望 4", stored.UnreadCount)
+	if stored.UnreadCount != 4 || stored.JunkUnreadCount != 3 {
+		t.Fatalf("刷新后未读数 = 收件箱 %d 垃圾箱 %d,期望 4 / 3", stored.UnreadCount, stored.JunkUnreadCount)
 	}
 
 	// 非收件箱与翻页都不查。
@@ -203,7 +204,7 @@ func TestMessageListRefreshWritesBackUnread(t *testing.T) {
 	}
 }
 
-// 标已读只扣「选中时确实未读、且在收件箱」的邮件,并且不会把未读数扣成负数。
+// 标已读按文件夹分别扣「选中时确实未读」的邮件,并且不会把未读数扣成负数。
 func TestMarkReadDecrementsUnreadCount(t *testing.T) {
 	configs.AppConfig = &configs.Config{Session: configs.SessionConfig{ExpireHour: 24}}
 	store := testStore(t)
@@ -230,7 +231,7 @@ func TestMarkReadDecrementsUnreadCount(t *testing.T) {
 	messages := service.NewMessageService(store, cipher, quota.NewService(store), service.ChainOptions{}).
 		WithChainFactory(func(*model.MailAccount) mailer.Client { return fake })
 	ctx := context.Background()
-	if err := store.UpdateMailAccountUnread(ctx, tenantID, created.ID, 5); err != nil {
+	if err := store.UpdateMailAccountUnread(ctx, tenantID, created.ID, 5, 2); err != nil {
 		t.Fatal(err)
 	}
 
@@ -246,11 +247,11 @@ func TestMarkReadDecrementsUnreadCount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored.UnreadCount != 3 {
-		t.Fatalf("标已读后未读数 = %d,期望 3", stored.UnreadCount)
+	if stored.UnreadCount != 3 || stored.JunkUnreadCount != 1 {
+		t.Fatalf("标已读后未读数 = 收件箱 %d 垃圾箱 %d,期望 3 / 1", stored.UnreadCount, stored.JunkUnreadCount)
 	}
 
-	if err := store.UpdateMailAccountUnread(ctx, tenantID, created.ID, 1); err != nil {
+	if err := store.UpdateMailAccountUnread(ctx, tenantID, created.ID, 1, 0); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := messages.MarkRead(ctx, tenantID, created.ID, []mailer.MessageRef{
@@ -295,7 +296,7 @@ func TestDeleteDecrementsUnreadCount(t *testing.T) {
 	messages := service.NewMessageService(store, cipher, quota.NewService(store), service.ChainOptions{}).
 		WithChainFactory(func(*model.MailAccount) mailer.Client { return fake })
 	ctx := context.Background()
-	if err := store.UpdateMailAccountUnread(ctx, tenantID, created.ID, 4); err != nil {
+	if err := store.UpdateMailAccountUnread(ctx, tenantID, created.ID, 4, 0); err != nil {
 		t.Fatal(err)
 	}
 
@@ -316,7 +317,7 @@ func TestDeleteDecrementsUnreadCount(t *testing.T) {
 	}
 }
 
-// 未读检查写回 unread_count;批量已读成功后再把它清零。
+// 未读检查写回收件箱与垃圾箱两个未读数;批量已读成功后再把两者清零。
 func TestMailJobsWriteBackUnreadCount(t *testing.T) {
 	configs.AppConfig = &configs.Config{Session: configs.SessionConfig{ExpireHour: 24}}
 	store := testStore(t)
@@ -341,7 +342,7 @@ func TestMailJobsWriteBackUnreadCount(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	fake := &fakeMailClient{unread: 7}
+	fake := &fakeMailClient{unread: 7, unreadJunk: 2}
 	messages := service.NewMessageService(store, cipher, quota.NewService(store), service.ChainOptions{}).
 		WithChainFactory(func(*model.MailAccount) mailer.Client { return fake })
 	ctx := context.Background()
@@ -356,8 +357,8 @@ func TestMailJobsWriteBackUnreadCount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored.UnreadCount != 7 || stored.UnreadCheckedAt == nil {
-		t.Fatalf("未读数写回 = %d / %v", stored.UnreadCount, stored.UnreadCheckedAt)
+	if stored.UnreadCount != 7 || stored.JunkUnreadCount != 2 || stored.UnreadCheckedAt == nil {
+		t.Fatalf("未读数写回 = 收件箱 %d 垃圾箱 %d / %v", stored.UnreadCount, stored.JunkUnreadCount, stored.UnreadCheckedAt)
 	}
 
 	markRead := service.NewMarkReadService(store, messages, nil, nil)
@@ -372,8 +373,8 @@ func TestMailJobsWriteBackUnreadCount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored.UnreadCount != 0 {
-		t.Errorf("标已读后未读数 = %d,期望 0", stored.UnreadCount)
+	if stored.UnreadCount != 0 || stored.JunkUnreadCount != 0 {
+		t.Errorf("标已读后未读数 = 收件箱 %d 垃圾箱 %d,期望 0 / 0", stored.UnreadCount, stored.JunkUnreadCount)
 	}
 }
 
