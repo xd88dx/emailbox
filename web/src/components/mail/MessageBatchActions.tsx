@@ -113,7 +113,8 @@ export function MessageBatchActions({
             onClick={() =>
               act(
                 "删除",
-                () => mailApi.deleteMessages(tenantID, accountID, refs, deleteMode).then((r) => r.data),
+                () =>
+                  mailApi.deleteMessages(tenantID, accountID, refs, deleteMode).then((r) => r.data),
                 onDelete,
               )
             }

@@ -24,7 +24,12 @@ import { MessageDetail } from "@/components/mail/MessageDetail";
 import { MessageList } from "@/components/mail/MessageList";
 import { refKey } from "@/components/mail/messageRef";
 import { useAutoRefresh } from "@/lib/useAutoRefresh";
-import { useAccountSort, useDefaultFolder, useDeleteMode, useShowReadFilter } from "@/lib/mailPrefs";
+import {
+  useAccountSort,
+  useDefaultFolder,
+  useDeleteMode,
+  useShowReadFilter,
+} from "@/lib/mailPrefs";
 import { useAuthStore } from "@/store/authStore";
 import { useJobStore } from "@/store/jobStore";
 import { useSelectionStore } from "@/store/selectionStore";
@@ -201,7 +206,18 @@ export default function MailPage({ scope }: MailPageProps = {}) {
     return () => {
       ignore = true;
     };
-  }, [tenantID, groupID, query, status, refreshStatus, accountSort, page, perPage, reloadToken, accountsToken]);
+  }, [
+    tenantID,
+    groupID,
+    query,
+    status,
+    refreshStatus,
+    accountSort,
+    page,
+    perPage,
+    reloadToken,
+    accountsToken,
+  ]);
 
   // 换筛选条件要做两件事：清空选中集、回到第 1 页。
   //
