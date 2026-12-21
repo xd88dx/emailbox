@@ -350,6 +350,17 @@ type TLSOptions struct {
 
 // DialTLSWith 与 DialTLS 相同,但允许打开旧式套件。
 func DialTLSWith(ctx context.Context, dialer Dialer, host string, port int, opt TLSOptions) (net.Conn, error) {
+	conn, err := dialTLSOnce(ctx, dialer, host, port, opt.LegacyCiphers)
+	if err == nil || opt.LegacyCiphers || KindOf(err) != ErrKindTLSHandshake {
+		return conn, err
+	}
+	// 只支持静态 RSA 的服务商（如新浪 imap.sina.com）默认套件握手必失败。
+	// 自动带旧式套件重连一次，免得每个部署都要记得开 IMAP_TLS_LEGACY；
+	// 现代服务器第一趟就成功，不受影响。
+	return dialTLSOnce(ctx, dialer, host, port, true)
+}
+
+func dialTLSOnce(ctx context.Context, dialer Dialer, host string, port int, legacy bool) (net.Conn, error) {
 	address := net.JoinHostPort(host, fmt.Sprint(port))
 	conn, err := dialer.DialContext(ctx, "tcp", address)
 	if err != nil {
@@ -361,17 +372,13 @@ func DialTLSWith(ctx context.Context, dialer Dialer, host string, port int, opt 
 	// ServerName 必须显式设置：经 SOCKS5 拨号时对端地址是代理，
 	// 不设的话 TLS 会拿代理地址去校验证书而失败。
 	cfg := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
-	if opt.LegacyCiphers {
+	if legacy {
 		cfg.CipherSuites = LegacyCipherSuites()
 	}
 	tlsConn := tls.Client(conn, cfg)
 	if err := tlsConn.HandshakeContext(ctx); err != nil {
 		_ = conn.Close()
-		message := "与 " + host + " 的 TLS 握手失败"
-		if !opt.LegacyCiphers {
-			message += ";若该服务商只支持旧式套件(静态 RSA),设置 IMAP_TLS_LEGACY=true 后重试"
-		}
-		return nil, newError(ErrKindTLSHandshake, "", message, err)
+		return nil, newError(ErrKindTLSHandshake, "", "与 "+host+" 的 TLS 握手失败", err)
 	}
 	return tlsConn, nil
 }

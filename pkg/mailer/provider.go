@@ -79,6 +79,7 @@ var Providers = map[string]Provider{
 	"126":          {Code: "126", Label: "126邮箱", IMAPHost: "imap.126.com", IMAPPort: DefaultIMAPPort, Type: AccountTypeIMAP},
 	"yahoo":        {Code: "yahoo", Label: "Yahoo", IMAPHost: "imap.mail.yahoo.com", IMAPPort: DefaultIMAPPort, Type: AccountTypeIMAP},
 	"2925":         {Code: "2925", Label: "2925邮箱", IMAPHost: "imap.2925.com", IMAPPort: DefaultIMAPPort, Type: AccountTypeIMAP},
+	"sina":         {Code: "sina", Label: "新浪邮箱", IMAPHost: "imap.sina.com", IMAPPort: DefaultIMAPPort, Type: AccountTypeIMAP},
 	ProviderCustom: {Code: ProviderCustom, Label: "自定义 IMAP", IMAPHost: "", IMAPPort: DefaultIMAPPort, Type: AccountTypeIMAP},
 }
 
@@ -89,7 +90,7 @@ var domainProvider = map[string]string{
 	"qq.com": "qq", "foxmail.com": "qq",
 	"163.com": "163", "126.com": "126",
 	"yahoo.com": "yahoo", "yahoo.co.jp": "yahoo", "yahoo.co.uk": "yahoo",
-	"2925.com": "2925",
+	"2925.com": "2925", "sina.com": "sina", "sina.cn": "sina",
 }
 
 // ProviderForEmail 按域名推断服务商，未知域名回落到 custom
@@ -116,7 +117,7 @@ func ProviderByCode(code string) Provider {
 
 // KnownProviders 返回按 code 排序的服务商列表，供前端下拉框使用。
 func KnownProviders() []Provider {
-	order := []string{"outlook", "gmail", "qq", "163", "126", "yahoo", "2925", ProviderCustom}
+	order := []string{"outlook", "gmail", "qq", "163", "126", "yahoo", "2925", "sina", ProviderCustom}
 	out := make([]Provider, 0, len(order))
 	for _, code := range order {
 		out = append(out, Providers[code])
