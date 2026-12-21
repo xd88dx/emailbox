@@ -1,11 +1,14 @@
 package mailer
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
 	"reflect"
 	"strings"
 	"testing"
@@ -290,5 +293,41 @@ func TestGuardedDialerBlocksPrivate(t *testing.T) {
 		if _, err := d.DialContext(context.Background(), "tcp", addr); err == nil {
 			t.Errorf("拨号 %s 应被拦截", addr)
 		}
+	}
+}
+
+// IMAP 经 HTTP 代理 CONNECT 隧道：代理收到 CONNECT 后回 200，隧道字节透传。
+func TestConnectDialerTunnels(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		br := bufio.NewReader(conn)
+		req, err := http.ReadRequest(br)
+		if err != nil || req.Method != http.MethodConnect {
+			return
+		}
+		_, _ = conn.Write([]byte("HTTP/1.1 200 Connection Established\r\n\r\nhello"))
+		time.Sleep(100 * time.Millisecond)
+	}()
+	d, err := NewDialer("http://"+ln.Addr().String(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := d.DialContext(context.Background(), "tcp", "imap.example.com:993")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	buf := make([]byte, 5)
+	if _, err := io.ReadFull(conn, buf); err != nil || string(buf) != "hello" {
+		t.Fatalf("隧道数据 = %q, err=%v", buf, err)
 	}
 }

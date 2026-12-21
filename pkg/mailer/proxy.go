@@ -1,8 +1,10 @@
 package mailer
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
@@ -211,15 +213,88 @@ func NewDialer(proxyURL string, timeout time.Duration) (Dialer, error) {
 		}
 		return ctxDialer, nil
 	case "http", "https":
-		// HTTP 代理由 http.Transport 的 Proxy 字段处理，不走这里；
-		// IMAP 要经 HTTP 代理需要 CONNECT 隧道，暂不支持。
-		return nil, newError(ErrKindProxyFailed, "",
-			fmt.Sprintf("IMAP 不支持 %s 代理，请改用 socks5", u.Scheme), nil)
+		// IMAP 经 HTTP 代理走 CONNECT 隧道（与 Graph 的 Transport Proxy 同一出口）。
+		return &connectDialer{proxyURL: u, forward: direct, timeout: timeout}, nil
 	default:
 		return nil, newError(ErrKindProxyFailed, "",
 			fmt.Sprintf("不支持的代理协议 %q", u.Scheme), nil)
 	}
 }
+
+// connectDialer 经 HTTP(S) 代理的 CONNECT 方法建立 TCP 隧道，供 IMAP 使用。
+type connectDialer struct {
+	proxyURL *url.URL
+	forward  Dialer
+	timeout  time.Duration
+}
+
+func (d *connectDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	proxyAddr := d.proxyURL.Host
+	if d.proxyURL.Port() == "" {
+		if strings.EqualFold(d.proxyURL.Scheme, "https") {
+			proxyAddr = net.JoinHostPort(d.proxyURL.Hostname(), "443")
+		} else {
+			proxyAddr = net.JoinHostPort(d.proxyURL.Hostname(), "80")
+		}
+	}
+	conn, err := d.forward.DialContext(ctx, "tcp", proxyAddr)
+	if err != nil {
+		return nil, err
+	}
+	if strings.EqualFold(d.proxyURL.Scheme, "https") {
+		tlsConn := tls.Client(conn, &tls.Config{ServerName: d.proxyURL.Hostname(), MinVersion: tls.VersionTLS12})
+		if err := tlsConn.HandshakeContext(ctx); err != nil {
+			_ = conn.Close()
+			return nil, err
+		}
+		conn = tlsConn
+	}
+	if d.timeout > 0 {
+		_ = conn.SetDeadline(time.Now().Add(d.timeout))
+		defer func() { _ = conn.SetDeadline(time.Time{}) }()
+	}
+	req := &http.Request{
+		Method: http.MethodConnect,
+		URL:    &url.URL{Opaque: address},
+		Host:   address,
+		Header: make(http.Header),
+	}
+	if d.proxyURL.User != nil {
+		password, _ := d.proxyURL.User.Password()
+		req.Header.Set("Proxy-Authorization", "Basic "+
+			base64.StdEncoding.EncodeToString([]byte(d.proxyURL.User.Username()+":"+password)))
+	}
+	if err := req.Write(conn); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	br := bufio.NewReader(conn)
+	resp, err := http.ReadResponse(br, req)
+	if err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	if resp.StatusCode == http.StatusProxyAuthRequired {
+		_ = conn.Close()
+		return nil, fmt.Errorf("%w (CONNECT %s via %s)", errProxyAuthentication, address, d.proxyURL.Host)
+	}
+	if resp.StatusCode != http.StatusOK {
+		_ = conn.Close()
+		return nil, fmt.Errorf("代理 CONNECT %s 返回 %s", address, resp.Status)
+	}
+	if br.Buffered() > 0 {
+		return &bufferedConn{Conn: conn, reader: br}, nil
+	}
+	return conn, nil
+}
+
+// bufferedConn 先读 CONNECT 响应后已缓冲的字节，再读底层连接。
+type bufferedConn struct {
+	net.Conn
+	reader *bufio.Reader
+}
+
+func (c *bufferedConn) Read(b []byte) (int, error) { return c.reader.Read(b) }
 
 // NewHTTPClient 按代理 URL 构造 HTTP 客户端。
 // 每次调用都构造独立的 Transport，避免不同代理身份之间串连接池。
