@@ -15,7 +15,7 @@ import (
 // $select 列表。显式列字段而不是取全量：一封信的完整 JSON 有几十 KB，
 // 列表页取 50 条就是几 MB，绝大部分字段前端根本用不到。
 const (
-	listSelect   = "id,subject,from,toRecipients,receivedDateTime,isRead,hasAttachments,bodyPreview"
+	listSelect   = "id,subject,from,toRecipients,receivedDateTime,isRead,hasAttachments,bodyPreview,inferenceClassification,internetMessageHeaders"
 	detailSelect = listSelect + ",ccRecipients,body"
 )
 
@@ -82,6 +82,12 @@ type graphMessage struct {
 	IsRead           bool             `json:"isRead"`
 	HasAttachments   bool             `json:"hasAttachments"`
 	BodyPreview      string           `json:"bodyPreview"`
+	// 广告判定信号：官方重点/其他分类 + 原始邮件头（退订头等）。
+	InferenceClassification string `json:"inferenceClassification"`
+	InternetMessageHeaders  []struct {
+		Name  string `json:"name"`
+		Value string `json:"value"`
+	} `json:"internetMessageHeaders"`
 	Body             struct {
 		ContentType string `json:"contentType"`
 		Content     string `json:"content"`
@@ -102,7 +108,16 @@ func (m graphMessage) toMessage(folder mailer.Folder) mailer.Message {
 		IsRead:         m.IsRead,
 		HasAttachments: m.HasAttachments,
 		BodyPreview:    m.BodyPreview,
+		IsAd:           mailer.IsAdMail(m.headerMap(), m.InferenceClassification),
 	}
+}
+
+func (m graphMessage) headerMap() map[string]string {
+	out := make(map[string]string, len(m.InternetMessageHeaders))
+	for _, h := range m.InternetMessageHeaders {
+		out[h.Name] = h.Value
+	}
+	return out
 }
 
 type graphAttachment struct {

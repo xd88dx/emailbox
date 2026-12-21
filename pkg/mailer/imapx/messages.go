@@ -188,6 +188,13 @@ func (c *Client) list(
 
 		var seqSet imap.SeqSet
 		seqSet.AddRange(start, end)
+		// 广告判定只要这三个头，HEADER.FIELDS 只取它们，不拉整封信，
+		// Peek 保证列表预览不把邮件标成已读。
+		adSection := &imap.FetchItemBodySection{
+			Specifier:    imap.PartSpecifierHeader,
+			HeaderFields: []string{"List-Unsubscribe", "Precedence", "List-Id"},
+			Peek:         true,
+		}
 		fetchOpt := &imap.FetchOptions{
 			UID:           true,
 			Envelope:      true,
@@ -195,6 +202,7 @@ func (c *Client) list(
 			InternalDate:  true,
 			RFC822Size:    true,
 			BodyStructure: &imap.FetchItemBodyStructure{},
+			BodySection:   []*imap.FetchItemBodySection{adSection},
 		}
 		fetchStart := time.Now()
 		buffers, err := s.imap.Fetch(seqSet, fetchOpt).Collect()
@@ -205,7 +213,9 @@ func (c *Client) list(
 
 		out := make([]mailer.Message, 0, len(buffers))
 		for _, buf := range buffers {
-			out = append(out, bufferToMessage(buf, opt.Folder, s.idMode()))
+			msg := bufferToMessage(buf, opt.Folder, s.idMode())
+			msg.IsAd = mailer.IsAdMail(mailer.ParseHeaderBlock(buf.FindBodySection(adSection)), "")
+			out = append(out, msg)
 		}
 		// FETCH 按序号升序返回（旧→新），倒过来给前端。
 		reverse(out)

@@ -174,6 +174,7 @@ export interface Message {
   received_at: string;
   is_read: boolean;
   has_attachments: boolean;
+  is_ad: boolean;
   body_preview: string;
 }
 

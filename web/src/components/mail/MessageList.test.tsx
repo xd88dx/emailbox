@@ -17,6 +17,7 @@ const message = (id: string, isRead: boolean) => ({
   received_at: "2026-11-28T10:00:00Z",
   is_read: isRead,
   has_attachments: false,
+  is_ad: false,
   preview: "",
 });
 

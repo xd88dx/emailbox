@@ -298,7 +298,9 @@ func TestListBuildsQueryAndMapsFields(t *testing.T) {
 			"receivedDateTime":"2026-08-20T10:00:00Z",
 			"isRead":false,
 			"hasAttachments":true,
-			"bodyPreview":"预览"
+			"bodyPreview":"预览",
+			"inferenceClassification":"other",
+			"internetMessageHeaders":[{"name":"List-Unsubscribe","value":"<https://x/unsub>"}]
 		}]}`
 	}
 	c := s.client(Config{})
@@ -320,6 +322,9 @@ func TestListBuildsQueryAndMapsFields(t *testing.T) {
 	}
 	if m.Folder != mailer.FolderJunk {
 		t.Errorf("Folder = %q，期望回填请求的邮件夹", m.Folder)
+	}
+	if !m.IsAd {
+		t.Error("带退订头的邮件应判为广告")
 	}
 	if m.From != "Sender <s@example.com>" {
 		t.Errorf("From = %q", m.From)

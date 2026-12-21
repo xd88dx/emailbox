@@ -81,6 +81,14 @@ export const MessageRow = memo(function MessageRow({
           >
             {message.subject || "(无主题)"}
           </span>
+          {message.is_ad && (
+            <span
+              className="shrink-0 rounded border border-kumo-line px-1 text-[10px] leading-4 font-medium text-kumo-subtle"
+              title="广告/批量邮件"
+            >
+              AD
+            </span>
+          )}
           {message.has_attachments && (
             <Paperclip className="shrink-0 text-kumo-subtle" aria-label="有附件" size={14} />
           )}

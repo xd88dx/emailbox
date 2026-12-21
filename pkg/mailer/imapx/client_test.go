@@ -167,6 +167,22 @@ func TestListReturnsNewestFirst(t *testing.T) {
 	}
 }
 
+// 带退订头的邮件在列表里标 IsAd，普通邮件不标。
+func TestListMarksAdMail(t *testing.T) {
+	ad := "From: Shop <ad@example.com>\r\nTo: " + testEmail + "\r\n" +
+		"Subject: 大促\r\nList-Unsubscribe: <https://x/unsub>\r\n" +
+		"Date: Thu, 20 Aug 2026 10:00:00 +0800\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nbuy\r\n"
+	ts := newTestServer(t, map[string][]string{"INBOX": {makeMessage("普通", "body"), ad}})
+	got, err := ts.client().List(context.Background(), testCred(),
+		mailer.ListOptions{Folder: mailer.FolderInbox, Top: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || !got[0].IsAd || got[1].IsAd {
+		t.Errorf("IsAd 标记不对：%+v", got)
+	}
+}
+
 // 分页要无重叠无遗漏。这是 P2 验收表第 14 项。
 func TestListPagination(t *testing.T) {
 	msgs := make([]string, 0, 10)
