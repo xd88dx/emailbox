@@ -59,6 +59,10 @@ type MessageService struct {
 	// 避免连点几个账号时同一列表被并发刷多次。
 	refreshMu  sync.Mutex
 	refreshing map[string]bool
+	// refreshSem 限制后台刷新并发:陈旧命中可能连着来一串,
+	// 不设上限会和前台请求抢上游连接与代理。满了就跳过本次刷新,
+	// 旧列表照常返回,下一次打开再试。
+	refreshSem chan struct{}
 }
 
 func NewMessageService(
@@ -66,7 +70,7 @@ func NewMessageService(
 ) *MessageService {
 	s := &MessageService{store: store, cipher: cipher, quota: q, chainOptions: opt,
 		cache: make(map[string]messageCacheEntry), pool: imapx.NewSessionPool(imapx.PoolConfig{}),
-		graphCache: graph.NewSessionCache(), refreshing: make(map[string]bool)}
+		graphCache: graph.NewSessionCache(), refreshing: make(map[string]bool), refreshSem: make(chan struct{}, 4)}
 	s.chainFor = defaultChainFactory(s, opt)
 	return s
 }
@@ -245,10 +249,17 @@ func (s *MessageService) refreshInBackground(
 		s.refreshMu.Unlock()
 		return
 	}
+	select {
+	case s.refreshSem <- struct{}{}:
+	default:
+		s.refreshMu.Unlock()
+		return
+	}
 	s.refreshing[cacheKey] = true
 	s.refreshMu.Unlock()
 
 	go func() {
+		defer func() { <-s.refreshSem }()
 		defer func() {
 			s.refreshMu.Lock()
 			delete(s.refreshing, cacheKey)

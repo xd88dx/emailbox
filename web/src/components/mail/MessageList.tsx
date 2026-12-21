@@ -49,6 +49,10 @@ function readListCache(key: string): CachedList | null {
 // 同一账号悬停多次只发一笔。
 const prefetching = new Set<string>();
 const PREFETCH_FRESH_MS = 60 * 1000;
+// 预取并发上限:慢慢滑过一列账号时每个都会触发预取,不设上限会瞬间
+// 打出几十笔上游请求,反而和真正点开的那笔抢代理/连接。超限直接丢弃
+// (不排队)——预取只是优化,排队等来的结果多半已经用不上了。
+const PREFETCH_MAX_IN_FLIGHT = 2;
 
 // prefetchMessageList 在用户悬停/聚焦账号行时提前拉首页并写入列表缓存，
 // 真正点开时直接渲染。失败静默：预取只是优化，点开时照常请求并报错。
@@ -57,6 +61,7 @@ export function prefetchMessageList(tenantID: TenantRef, accountID: string, fold
   const hit = readListCache(listKey);
   if (hit && Date.now() - hit.at < PREFETCH_FRESH_MS) return;
   if (prefetching.has(listKey)) return;
+  if (prefetching.size >= PREFETCH_MAX_IN_FLIGHT) return;
   prefetching.add(listKey);
   void mailApi
     .messages(tenantID, accountID, { folder, top: PAGE_SIZE })
