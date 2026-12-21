@@ -88,8 +88,8 @@ export function CompactMailFilters({
       <div className="my-1 h-px w-8 bg-kumo-line" />
       <button
         type="button"
-        aria-label="管理分组"
-        title="管理分组"
+        aria-label="分组管理"
+        title="分组管理"
         onClick={onManageGroups}
         className="grid size-9 place-items-center rounded-lg text-kumo-subtle hover:bg-kumo-interact hover:text-kumo-strong"
       >

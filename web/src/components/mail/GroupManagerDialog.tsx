@@ -82,7 +82,7 @@ export function GroupManagerDialog({
     >
       <LayerCard className="max-h-full w-full max-w-lg overflow-auto p-5">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold text-kumo-strong">管理分组</h2>
+          <h2 className="text-lg font-semibold text-kumo-strong">分组管理</h2>
           <Button
             size="sm"
             variant="secondary"

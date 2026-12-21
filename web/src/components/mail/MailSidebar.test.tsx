@@ -244,11 +244,11 @@ describe("MailSidebar 的折叠", () => {
     localStorage.setItem("emailbox.mail.sidebar.groups", "false");
     await mount([group("a", "客户 A")]);
 
-    expect(screen.getByRole("button", { name: "管理分组" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "分组管理" })).toBeTruthy();
     expect(screen.queryByText("客户 A")).toBeNull();
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "管理分组" }));
+      fireEvent.click(screen.getByRole("button", { name: "分组管理" }));
     });
 
     expect(screen.getByText("客户 A")).toBeTruthy();
@@ -287,10 +287,10 @@ describe("窄屏分组管理入口", () => {
     });
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "管理分组" }));
+      fireEvent.click(screen.getByRole("button", { name: "分组管理" }));
     });
     // 管理面板是懒加载 chunk，点开后要等它取回来。
-    expect(await screen.findByRole("heading", { name: "管理分组" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "分组管理" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "客户 A 更多操作" })).toBeTruthy();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "客户 A 更多操作" }));

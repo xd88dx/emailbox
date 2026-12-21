@@ -9,7 +9,7 @@ import type { AccountStatus, MailGroupNode, TenantRef } from "@/api/mail";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import { groupSelectItems } from "./groupOptions";
 
-// 分组管理弹窗只在点「管理」时才需要，不进工作台首屏 chunk。
+// 分组管理弹窗只在点「分组管理」时才需要，不进工作台首屏 chunk。
 const GroupManagerDialog = lazyWithReload(() =>
   import("./GroupManagerDialog").then((m) => ({ default: m.GroupManagerDialog })),
 );
@@ -106,11 +106,11 @@ export function AccountFilterBar({
           variant="secondary"
           className="w-full justify-center"
           icon={GearSix}
-          aria-label="管理分组"
-          title="管理分组"
+          aria-label="分组管理"
+          title="分组管理"
           onClick={() => setManagerOpen(true)}
         >
-          管理
+          分组管理
         </Button>
       </div>
 
