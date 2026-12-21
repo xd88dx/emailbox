@@ -56,6 +56,8 @@ P0–P4 的表到 `000005` 就齐了。转发、分享链接、本地邮件保�
 | `000025_plan_translate` | `plans` 加 `daily_translate`(每日翻译配额,默认 200,-1 不限) | 2026-11-21 |
 | `000026_auto_refresh` | `users` 加 `auto_refresh_enabled` / `auto_refresh_minutes`：邮箱页自动收信检查的用户偏好，两列可空表示跟随部署默认 | 2026-11-22 |
 | `000027_account_list_indexes` | 账号列表排序的表达式索引 `idx_mail_accounts_list_created` / `idx_mail_accounts_list_email`（未读置顶 + 创建时间倒序 / 邮箱字母序） | 2026-12-21 |
+| `000028_audit_indexes` | 账号列表其余排序索引（`sort_order` / `last_refresh_at`）+ jobs 按租户时间、job_events/refresh_logs 按时间、job_items 按账号索引 | 2026-12-21 |
+| `000029_checkout_pending_unique` | `billing_checkout_sessions` 部分唯一索引 `idx_billing_checkout_one_pending`：同租户同时最多一个 `pending` 结账；建索引前把存量重复 pending 的旧会话置 `expired` | 2026-12-21 |
 
 每个迁移 sqlite / postgres 各一份 `.up.sql` / `.down.sql`。
 `000002_saas` 的表定义见 [08 文档 §2、§4](08-saas-admin.md)，不在本文重复。

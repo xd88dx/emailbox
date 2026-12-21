@@ -22,12 +22,13 @@
 - 统一收信：Outlook Graph（失败回退到新旧 IMAP）、Gmail XOAUTH2 IMAP 与普通 IMAP 统一接入，可同时查询收件箱与垃圾箱。
 - 令牌维护：支持全部刷新、失败账号刷新、分组刷新和定时刷新；失败原因区分过期、撤销、权限与配置问题。
 - OAuth 重新授权：Outlook 与 Gmail 账号可分别完成 Microsoft / Google OAuth，令牌验证后通过对应协议通道收信。
-- 分组代理：按分组配置 SOCKS5 / HTTP 代理，支持 `{mail}` 模板和主备代理切换。
+- 分组代理：按分组配置 SOCKS5 / HTTP 代理（IMAP 经 HTTP 代理走 CONNECT 隧道），支持 `{mail}` 模板和主备代理切换；配了代理绝不直连兜底，出站地址默认拦截内网与云元数据（防 SSRF，内网代理可用 `ALLOW_PRIVATE_OUTBOUND=true` 放行）。
 - 只读 API：为自动化脚本和 AI Agent 提供受限 API Key，并通过 `/llms.txt` 暴露接口说明。
 - 用户隔离：每位用户的账号、邮件、分组、任务和用量独立保存，平台管理员通过专用管理接口跨用户访问，查询仍按目标用户隔离。
 - 凭据保护：密码、令牌和代理口令加密存储；凭据导出要求独立权限并按用户限流。
 - 邮件正文防护：正文经 DOMPurify 净化后在 sandbox iframe 中渲染，远程图片默认阻断。
-- 双数据库：本地或轻量部署使用 SQLite，托管规模扩大后可切换 PostgreSQL。
+- 双数据库：本地或轻量部署使用 SQLite（WAL 多连接并行读），托管规模扩大后可切换 PostgreSQL。
+- 移动端可用：390px 小屏下工具栏单行滑动、文件夹 tab 不挤按钮、长文本不截断。
 
 ## 套餐与收费
 
@@ -176,3 +177,7 @@ make lint-desktop
 ## 致谢
 
 感谢 [outlookEmail](https://github.com/assast/outlookEmail) 提供协议与产品思路上的参考。
+
+## 更新日志
+
+见 [CHANGELOG.md](CHANGELOG.md)。

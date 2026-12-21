@@ -859,8 +859,13 @@ func TestRefreshTokenProxyFailures(t *testing.T) {
 			cred := mailer.Credential{Email: testEmail, RefreshToken: "token", Proxy: mailer.ProxyConfig{URL: proxyURL}}
 			err := c.RefreshToken(context.Background(), cred)
 			if mode == "network" || mode == "timeout" {
-				if err != nil || directCalls.Load() != 1 {
-					t.Fatalf("连接失败应切到直连：err=%v，直连次数=%d", err, directCalls.Load())
+				// 配了代理就只走代理：连接失败/超时直接报错，绝不直连兜底
+				// 泄漏服务器 IP（fcfda79 起的行为）。
+				if err == nil || directCalls.Load() != 0 {
+					t.Fatalf("代理连接失败应报错且不直连：err=%v，直连次数=%d", err, directCalls.Load())
+				}
+				if strings.Contains(err.Error(), "proxy-password") {
+					t.Error("失败记录泄露了代理口令")
 				}
 				return
 			}
@@ -1060,10 +1065,11 @@ func TestContextCancellation(t *testing.T) {
 }
 
 // 代理配置写错时不能顺着候选链滑到直连——用户以为流量走代理，实际是裸连。
+// 用不支持的协议触发配置错误（http/https 代理自 9cd6af9 起已支持 CONNECT）。
 func TestProxyConfigErrorDoesNotFallBackToDirect(t *testing.T) {
 	c := New(Config{Channel: mailer.ChannelIMAP, Timeout: time.Second})
 	cred := testCred()
-	cred.Proxy = mailer.ProxyConfig{URL: "http://user:secret@proxy:8080"}
+	cred.Proxy = mailer.ProxyConfig{URL: "ftp://user:secret@proxy:21"}
 
 	_, err := c.List(context.Background(), cred, mailer.ListOptions{Folder: mailer.FolderInbox})
 	if mailer.KindOf(err) != mailer.ErrKindProxyFailed {

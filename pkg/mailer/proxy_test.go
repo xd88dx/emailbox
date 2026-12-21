@@ -223,9 +223,9 @@ func TestNewDialer(t *testing.T) {
 		{"socks5", "socks5://proxy.example.com:1080", false},
 		{"socks5h 等同 socks5", "socks5h://proxy.example.com:1080", false},
 		{"带认证的 socks5", "socks5://u:p@proxy.example.com:1080", false},
-		// IMAP 经 HTTP 代理需要 CONNECT 隧道，暂不支持；必须明确报错，
-		// 否则用户配了 http 代理却看到「连接超时」，根本猜不到原因。
-		{"HTTP 代理不支持", "http://proxy.example.com:8080", true},
+		// IMAP 经 HTTP/HTTPS 代理走 CONNECT 隧道（9cd6af9 起支持）。
+		{"HTTP 代理", "http://proxy.example.com:8080", false},
+		{"带认证的 HTTPS 代理", "https://u:p@proxy.example.com:8443", false},
 		{"未知协议", "ftp://proxy.example.com:21", true},
 		{"非法地址", "://", true},
 	}

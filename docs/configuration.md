@@ -35,6 +35,12 @@ DB_DRIVER=sqlite
 DB_PATH=app.db
 ```
 
+文件库开 8 个连接（WAL 模式多读并行，写由 `busy_timeout=5000` 串行等待），
+事务以 `BEGIN IMMEDIATE` 开启（DSN `_txlock=immediate`），避免先读后写升级时的
+`SQLITE_BUSY_SNAPSHOT`。内存库（`:memory:`）保持单连接。长事务期间其他写最多等
+5 秒，批量导入等大事务请保持短小。DSN 的 pragma 由程序拼接，不需要也不能在
+`DB_PATH` 里自己带。
+
 ## PostgreSQL
 
 ```env
@@ -218,6 +224,22 @@ AUTO_REFRESH_MIN=0
 5/10/15/30/60 分钟,选择存进用户资料,换设备后仍然生效;用户显式设置过之后,
 再改这里不会覆盖他。自动检查走的是不扣取件额度的收信检查任务,但会真实访问上游,
 账号多时要相应调大 `JOB_PROVIDER_CONCURRENCY` / `JOB_ACCOUNT_DELAY_MS` 或间隔。
+
+## 出站地址校验与代理
+
+```env
+# 允许连接内网代理/IMAP（默认拦截内网与云元数据地址防 SSRF；代理在局域网时才开）
+ALLOW_PRIVATE_OUTBOUND=false
+```
+
+自定义 IMAP 主机与代理地址由租户填写。拨号时在 DNS 解析后校验实际 IP，
+回环、私有、链路本地（含云元数据 `169.254.169.254`）、未指定与组播地址默认拦截，
+域名解析到内网也挡得住。自部署且代理或 IMAP 就在内网时设
+`ALLOW_PRIVATE_OUTBOUND=true` 放行。
+
+代理语义：**配了代理就只走代理**，全部候选失败直接报错，绝不直连兜底
+（静默直连会泄漏服务器真实 IP）；没配代理才直连。IMAP 与 Graph 都支持
+`socks5`/`socks5h` 与 `http`/`https` 代理，IMAP 经 HTTP 代理走 CONNECT 隧道。
 
 ## IMAP TLS 兼容
 

@@ -59,8 +59,8 @@ make docker              # 等价于 docker build -t emailbox .
 
 | 工作流 | 触发 | 做什么 |
 |---|---|---|
-| `docker-publish.yml` | push 到 `main`、push `v*` tag、手动 `workflow_dispatch` | 先跑 vet + 前后端测试，再构建 `linux/amd64` + `linux/arm64` 镜像推 GHCR：main 推 `latest`、`main`、`sha-<短哈希>`，tag 推同名版本 tag |
-| `build.yml` | push `v*` tag | 同样构建双架构镜像并推同名版本 tag（与上一条在 tag 时重复，见下） |
+| `docker-publish.yml` | push 到 `main`、手动 `workflow_dispatch` | 先跑 vet + 前后端测试，再构建 `linux/amd64` + `linux/arm64` 镜像推 GHCR：推 `latest`、`main`、`sha-<短哈希>` |
+| `build.yml` | push `v*` tag | 构建双架构镜像并推同名版本 tag（tag 镜像由它独家推送） |
 | `release.yml` | push `v*` tag | 创建 GitHub Release（changelog 由提交记录生成） |
 | `desktop.yml` | push `v*` tag | 构建 macOS arm64 / Windows x64 / Linux x64 桌面包并挂到 Release |
 
@@ -68,10 +68,8 @@ make docker              # 等价于 docker build -t emailbox .
 `ghcr.io/<你的 owner 小写>/emailbox`。工作流都使用仓库内置的 `GITHUB_TOKEN`，
 GHCR 推送无需 Docker Hub 凭据或 classic PAT。
 
-注意：打 `v*` tag 时 `docker-publish.yml` 与 `build.yml` 会**同时**构建并推送
-同一个版本 tag，后完成者覆盖先完成者。两者产物等价（同一 Dockerfile、双架构），
-但重复消耗 CI 且最终 digest 取决于谁后完成；如要消除重复，需删掉其中一个
-工作流（本文档不替仓库做这个决定）。
+每个事件只有一个 Docker 发布者：`main` 与手动触发走 `docker-publish.yml`，
+`v*` tag 走 `build.yml`，不会再有两条工作流竞态覆盖同一 tag。
 
 例如发布一个版本（把 `<版本>` 换成实际 tag）：
 
@@ -111,8 +109,9 @@ environment:
 
 ## 已知限制
 
-默认的 SQLite 只有一个写连接，批量导入与批量刷新会串行；托管量上来之后
-用附带的 PostgreSQL profile（见上）。
+默认的 SQLite 开 8 个连接（WAL 多读并行、写串行等待，见
+[`configuration.md`](configuration.md) 的 SQLite 一节）；托管量上来之后
+可用附带的 PostgreSQL profile（见上）。
 
 以下几点尚未处理，正式部署前建议自行加固：
 

@@ -308,7 +308,7 @@ best-effort 的诊断细分，不是稳定的 OAuth 协议契约。
 |---|---|
 | 列表 | `GET /v1.0/me/mailFolders/{folder}/messages`<br>`$top`, `$skip`（>0 时才带）, `$orderby=receivedDateTime desc`<br>`$select=id,subject,from,toRecipients,receivedDateTime,isRead,hasAttachments,bodyPreview` |
 | 详情 | 正文与附件列表用一个 `$batch` 往返取回（见下）：<br>`GET /me/messages/{id}?$select=<列表字段>,ccRecipients,body`<br>`GET /me/messages/{id}/attachments?$select=id,name,contentType,size,isInline` |
-| 附件下载 | `GET /v1.0/me/messages/{id}/attachments/{attID}`，解响应里的 `contentBytes`（base64） |
+| 附件下载 | 先 `$select=id,name,contentType,size,isInline` 取元数据，再 `GET /v1.0/me/messages/{id}/attachments/{attID}/$value` 流式下载原始字节，不再 base64 全量驻内存（IMAP 附件仍随整信解析） |
 | 标已读 | `PATCH /v1.0/me/messages/{id}`，body `{"isRead": true}`（经 `$batch`） |
 | 删除 `move`（默认） | 先批量标已读，再 `POST /v1.0/me/messages/{id}/move`，body `{"destinationId": "deleteditems"}`；本来就在已删除里的信再删是清空语义，走 `POST .../permanentDelete` |
 | 删除 `purge` | `POST /v1.0/me/messages/{id}/permanentDelete`，不经过已删除、不标已读 |
@@ -497,12 +497,13 @@ func ExpandMailPlaceholder(rawURL, email string) string
 来源：`03_mail_helpers.py:100-141`
 
 ```
-候选序列 = [primary, fallback1, fallback2, DIRECT]（去空、去重，{mail} 先展开）
+候选序列 = [primary, fallback1, fallback2]（去空、去重，{mail} 先展开）；
+  配了代理绝不追加直连，全部失败直接报错；完全没配代理时才只有 [DIRECT]
 逐个尝试；仅网络类错误（连不上/超时/连接中断）才换下一个候选
 代理配置非法、代理认证失败（proxy_failed）当场报错，绝不滑到直连——
   用户以为流量走着代理、实际从服务器公网 IP 直连，正是最容易触发风控的情形
 认证/业务类错误同样不换代理（换出口不会变好，只会重复提交坏账号）
-全部候选（含直连）都因连不上而失败时，归因 proxy_failed 而不是 network
+全部代理候选都因连不上而失败时，归因 proxy_failed 而不是 network
 ```
 
 ### 6.4 Go 实现（相对 Python 的关键改进）
@@ -528,7 +529,19 @@ c := imapclient.New(tlsConn, opts)
 > 导致**所有 IMAP 连接被强制串行**。Go 的每连接 Dialer 没有全局状态，
 > 可以在 worker pool 里真正并发拉信，且不同账号可以用不同代理同时出站。
 
-### 6.5 日志脱敏
+### 6.5 出站地址校验（SSRF）与 CONNECT 隧道
+
+自定义 IMAP 主机与代理地址由租户填写，拨号统一经带校验的 dialer：
+`net.Dialer.Control` 在 DNS 解析后、连接前校验实际 IP，回环/私有/链路本地
+（含云元数据 `169.254.169.254`）/未指定/组播默认拦截，域名重绑定同样挡住。
+直连、连 SOCKS5 代理、HTTP Transport 拨号都走这条路径。
+自部署内网代理用 `ALLOW_PRIVATE_OUTBOUND=true` 放行（见 configuration.md）。
+
+IMAP 经 `http`/`https` 代理走 CONNECT 隧道（`connectDialer`，含
+Proxy-Authorization 与 407 归类 `proxy_failed`），与 Graph 的 Transport Proxy
+同一出口语义；此前 IMAP 只支持 socks5。
+
+### 6.6 日志脱敏
 
 代理 URL 含口令。日志输出前必须打码（`mailer.MaskProxy`）：
 `socks5h://outlook.abc:****@127.0.0.1:2260`。

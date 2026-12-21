@@ -48,6 +48,11 @@ SQL 里的 `WHERE tenant_id = ?` 永不放宽——理由与实现见 [08 文档
 | `1005` | 502 | `UPSTREAM_MAIL_ERROR` — 上游邮件服务失败，`data` 带 `{error_kind, channel}` |
 | `1006` | 502 | `TRANSLATE_UNAVAILABLE` — 首选与兜底翻译引擎都没成功;前端保留原文并内联提示 |
 
+结账冲突走通用码 1 + HTTP 409：`POST /tenants/:id/billing/checkout` 在已有
+`pending` 结账（同租户同时最多一个，数据库部分唯一索引保证）、或同幂等键
+换了价格时返回 409「已有正在进行的结账，请先完成或等待其过期」；
+同幂等键同价格重试则复用原会话。
+
 > **1005 的状态码细分**（`handler.upstreamFailure`）：`banned` / `account_unavailable` → 409、`rate_limited` → 429、
 > `folder_unavailable` → 404、`canceled` → 504；其余（含 `auth_failed` / `consent_required`）
 > 落到表里的 502。

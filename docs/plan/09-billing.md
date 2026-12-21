@@ -183,7 +183,12 @@ subscription_id   nullable FK tenant_subscriptions(id)
 ### 5.3 用户发起 checkout
 
 1. 用户请求 `plan_price_id`，service 通过当前 `tenant_id` 查询价格，检查支付开关、模式、价格状态和订阅状态。
-2. 创建本地 checkout 意图，生成 `merchant_external_id`，并在事务中登记幂等键。
+2. 创建本地 checkout 意图，生成 `merchant_external_id`，并登记幂等键。
+   同一租户同时最多一个 `pending` 结账，由迁移 000029 的部分唯一索引
+   `idx_billing_checkout_one_pending` 在数据库层保证：并发双开（不同幂等键）
+   被挡下并返回 409；同幂等键同价格复用原会话，同键换价格拒绝复用；
+   插入前先把过期 pending（`expires_at` 已过或创建超 30 分钟）置 `expired`，
+   旧会话不永久挡新结账。
 3. 按官方 SDK 的 authenticated checkout 做法：商户签名调用 `POST /v1/actions/checkout/create-session` 建会话，另调 `POST /v1/actions/auth/issue-session-token`（`productId` + `buyerIdentity=租户 ID`）签发顾客令牌。`buyerIdentity` 会以 `merchantProvidedBuyerIdentity` 出现在该订单之后的每个 Webhook 里。
 4. checkout 请求中的 `productId`、`currency`、`buyerEmail`、`successUrl`、`orderMerchantExternalId` 和 `metadata` 全部由服务端根据数据库生成。metadata 至少包含 `tenant_id`、`plan_id`、`plan_price_id`、`checkout_id`。
 5. 返回给浏览器的地址是 `{checkoutUrl}?test=true#token=...`（生产环境不带 `test=true`）。token 只在片段里：结账页首屏读取后从地址栏抹掉，不进服务器日志与 Referer。token 不进入日志、数据库、query string 或前端状态。前端**同页跳转**：`await` 之后的 `window.open` 已不算用户手势，会被浏览器拦截。
