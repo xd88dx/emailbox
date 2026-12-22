@@ -195,12 +195,21 @@ func (c *Client) Delete(
 				Flags:  []imap.Flag{imap.FlagSeen},
 			}, nil).Close()
 		}
+		if mode == mailer.DeleteModeMoveOnly && group.folder == mailer.FolderDeleted {
+			return errorf(c.cfg.Channel, mailer.ErrKindProviderError, nil,
+				"邮件已在已删除文件夹，API 删除不能真删")
+		}
 		if mode == mailer.DeleteModePurge ||
 			group.folder == mailer.FolderDeleted {
 			return expungeSelected(s, numSet)
 		}
 		target, ok := c.deletedMailbox(s, cred)
 		if !ok {
+			if mode == mailer.DeleteModeMoveOnly {
+				// 无处可移就失败，绝不退回真删——这是 move_only 的全部意义。
+				return errorf(c.cfg.Channel, mailer.ErrKindFolderUnavailable, nil,
+					"服务器上找不到已删除文件夹，API 删除不真删")
+			}
 			// 标已读尽力而为：这里的主操作是清除，标不上不该拦着删除。
 			_ = markSeen()
 			return expungeSelected(s, numSet)

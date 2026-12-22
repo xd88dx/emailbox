@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"emailbox/pkg/handler"
+	"emailbox/pkg/mailer"
 
 	"github.com/labstack/echo/v5"
 )
@@ -84,8 +85,8 @@ func TestAPIKeyAccessMatrix(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("API Key 删信应 200，实际 %d %s", rec.Code, rec.Body.String())
 		}
-		if lastDeleteMode != "move" {
-			t.Errorf("删除模式应被锁死 move，实际 %q", lastDeleteMode)
+		if lastDeleteMode != mailer.DeleteModeMoveOnly {
+			t.Errorf("删除模式应被锁死 move_only，实际 %q", lastDeleteMode)
 		}
 		// 标已读不在开放范围：删信权限不能顺带放大成写权限。
 		if status, body := doKey(t, e, http.MethodPost,

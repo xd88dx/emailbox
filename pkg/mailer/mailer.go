@@ -35,6 +35,11 @@ const (
 	DeleteModeMove DeleteMode = "move"
 	// DeleteModePurge 真删：IMAP 是 \Deleted+EXPUNGE，Graph 是 permanentDelete。
 	DeleteModePurge DeleteMode = "purge"
+	// DeleteModeMoveOnly 只许移入已删除，任何情况下都不真删：邮件已在
+	// 已删除夹、或服务器找不到已删除夹时，该封直接失败而不是退回真删。
+	// 这是给 API Key 的内部模式，用户输入经 NormalizeDeleteMode 永远
+	// 产生不了它（只认 move/purge），只能由 handler 对 Key 调用时设定。
+	DeleteModeMoveOnly DeleteMode = "move_only"
 )
 
 // NormalizeDeleteMode 把空值与非法值回落到默认（移入已删除）。

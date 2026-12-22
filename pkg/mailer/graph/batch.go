@@ -54,10 +54,18 @@ func (c *Client) Delete(
 		return c.batchOp(ctx, cred, items, permanentDeleteAction)
 	}
 	var move, clear []mailer.MessageRef
+	var refused mailer.BatchResult
 	for _, item := range items {
-		if item.Folder == mailer.FolderDeleted {
+		switch {
+		case item.Folder == mailer.FolderDeleted && mode == mailer.DeleteModeMoveOnly:
+			// 只许移入已删除的调用方删已删除夹里的信 = 要真删，拒绝该封。
+			refused.Failed++
+			refused.Items = append(refused.Items, mailer.ItemResult{
+				Ref: item, Error: "邮件已在已删除文件夹，API 删除不能真删",
+			})
+		case item.Folder == mailer.FolderDeleted:
 			clear = append(clear, item)
-		} else {
+		default:
 			move = append(move, item)
 		}
 	}
@@ -76,7 +84,7 @@ func (c *Client) Delete(
 	if err != nil {
 		return moved, err
 	}
-	return mergeBatchResults(items, moved, cleared), nil
+	return mergeBatchResults(items, moved, cleared, refused), nil
 }
 
 // permanentDeleteAction 是 Graph 的真删动作：不进已删除、不可从 Outlook 恢复。
