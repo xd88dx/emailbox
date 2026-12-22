@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"emailbox/pkg/mailer"
+	"emailbox/pkg/middleware"
 	"emailbox/pkg/service"
 	"emailbox/pkg/translate"
 
@@ -268,6 +269,12 @@ func (h *MessageHandler) Delete(c *echo.Context) error {
 	return h.runBatch(c, func(
 		ctx context.Context, tenantID, accountID string, items []mailer.MessageRef, mode mailer.DeleteMode,
 	) (mailer.BatchResult, error) {
+		// API Key 删信锁死 move（移入已删除，可找回）：助手清垃圾误删
+		// 不能变成不可逆损失。真删（purge）只留给网页端登录用户，
+		// Key 传 mode=purge 也会被这里改回 move，不是靠调用方自觉。
+		if middleware.APIKeyTenant(c) != "" {
+			mode = mailer.DeleteModeMove
+		}
 		return h.service.Delete(ctx, tenantID, accountID, items, mode)
 	})
 }

@@ -211,7 +211,7 @@ func mountMailRoutes(m *echo.Group, h Handlers, exportLimiter echo.MiddlewareFun
 	msg.POST("/:messageID/translate/stream", h.Message.TranslateStream,
 		middleware.Require(model.PermissionMessageRead), middleware.DenyAPIKey)
 	msg.POST("/read", h.Message.MarkRead, middleware.Require(model.PermissionMessageWrite))
-	msg.POST("/delete", h.Message.Delete, middleware.Require(model.PermissionMessageWrite))
+	msg.POST("/delete", h.Message.Delete, middleware.Require(model.PermissionMessageDelete))
 
 	// 令牌刷新与任务。批量提交要扣 daily_token_refresh 配额，因此单独用
 	// PermissionTokenRefresh 收敛；查询侧只要 account:read 就够。

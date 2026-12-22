@@ -46,6 +46,9 @@ const (
 	PermissionAccountSecret Permission = "mail:account:secret"
 	PermissionMessageRead   Permission = "mail:message:read"
 	PermissionMessageWrite  Permission = "mail:message:write"
+	// PermissionMessageDelete 单独拆出来，是因为 API Key 要开放删信：
+	// 给它 write 会连带开放标已读与批量已读任务，超出「清垃圾」所需。
+	PermissionMessageDelete Permission = "mail:message:delete"
 	PermissionTokenRefresh  Permission = "mail:token:refresh"
 )
 
@@ -68,15 +71,18 @@ var RolePermissions = map[TenantRole]map[Permission]bool{
 		PermissionAccountSecret:  true,
 		PermissionMessageRead:    true,
 		PermissionMessageWrite:   true,
+		PermissionMessageDelete:  true,
 		PermissionTokenRefresh:   true,
 	},
-	// API Key 只读，且只读取件需要的那三样。
-	// 没有 mail:account:secret（导出等于取走全部凭据明文）、没有任何写权限、
+	// API Key 只给取件三样读权限，加一项删信（mail:message:delete）：
+	// 删信在 handler 层对 Key 锁死 move（移入已删除），真删对 Key 不存在。
+	// 没有 mail:account:secret（导出等于取走全部凭据明文）、没有其它写权限、
 	// 也没有 tenant:update——所以 Key 无法读取或重置它自己，泄露后不能自我续命。
 	TenantRoleAPI: {
 		PermissionMailGroupRead: true,
 		PermissionAccountRead:   true,
 		PermissionMessageRead:   true,
+		PermissionMessageDelete: true,
 	},
 	TenantRoleAdmin: {
 		PermissionTenantRead:     true,
@@ -93,6 +99,7 @@ var RolePermissions = map[TenantRole]map[Permission]bool{
 		PermissionAccountSecret:  true,
 		PermissionMessageRead:    true,
 		PermissionMessageWrite:   true,
+		PermissionMessageDelete:  true,
 		PermissionTokenRefresh:   true,
 	},
 	TenantRoleMember: {

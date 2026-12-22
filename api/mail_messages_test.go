@@ -58,7 +58,11 @@ func (stubMailClient) MarkRead(_ context.Context, _ mailer.Credential, items []m
 	return mailer.BatchResult{Succeeded: len(items)}, nil
 }
 
-func (stubMailClient) Delete(_ context.Context, _ mailer.Credential, items []mailer.MessageRef, _ mailer.DeleteMode) (mailer.BatchResult, error) {
+// lastDeleteMode 记录 stub 最近一次收到的删除模式，供 API Key 锁 move 的用例断言。
+var lastDeleteMode mailer.DeleteMode
+
+func (stubMailClient) Delete(_ context.Context, _ mailer.Credential, items []mailer.MessageRef, mode mailer.DeleteMode) (mailer.BatchResult, error) {
+	lastDeleteMode = mode
 	return mailer.BatchResult{Succeeded: len(items)}, nil
 }
 

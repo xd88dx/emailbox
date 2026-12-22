@@ -19,8 +19,9 @@ type APIEndpoint struct {
 	Params  string
 }
 
-// APIEndpoints 是 API Key 能调的全部端点。它们都是只读的——
-// Key 的角色（model.TenantRoleAPI）只有 group:read / account:read / message:read。
+// APIEndpoints 是 API Key 能调的全部端点。读端点之外只有一条删信——
+// Key 的角色（model.TenantRoleAPI）有 group:read / account:read /
+// message:read / message:delete，删信模式在 handler 层锁死 move。
 var APIEndpoints = []APIEndpoint{
 	{
 		Method: http.MethodGet, Path: "/api/v1/tenants/:tenantID/mail/groups",
@@ -46,6 +47,11 @@ var APIEndpoints = []APIEndpoint{
 		Summary: "下载附件，返回二进制流而不是 JSON",
 		Params:  "folder=inbox|junk(默认 inbox), id_mode",
 	},
+	{
+		Method: http.MethodPost, Path: "/api/v1/tenants/:tenantID/mail/accounts/:accountID/messages/delete",
+		Summary: "批量删除邮件（不扣取件配额，单次最多 200 封）。只能移入「已删除」文件夹可找回，真删不对 API Key 开放，传 mode=purge 也会被改回移入已删除。data: {total, succeeded, failed, failures}",
+		Params:  `JSON body: {"items":[{"id":"列表里的 id","id_mode":"列表里同名字段原样回传","folder":"inbox|junk"}]}`,
+	},
 }
 
 // LLMs 输出 /llms.txt：给 Agent 看的接入说明。
@@ -68,7 +74,7 @@ func renderLLMs(base string) string {
 	b.WriteString(`# emailbox 取件 API
 
 > 多租户邮箱托管服务。用一把 API Key 读取你托管的邮箱账号与其中的邮件，
-> 常见用途是取验证码。全部接口只读。
+> 常见用途是取验证码、巡检清垃圾。读接口之外只有删信一条写接口，且只能移入已删除。
 
 ## 认证
 

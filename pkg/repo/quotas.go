@@ -82,7 +82,7 @@ func (s *Store) GetEffectiveQuota(ctx context.Context, tenantID string) (*model.
 		PlanID: v.PlanID, PlanSource: v.PlanSource, PlanCode: v.PlanCode, PlanName: v.PlanName,
 		MaxAccounts: int(v.MaxAccounts), MaxGroups: int(v.MaxGroups),
 		DailyMailFetch: int(v.DailyMailFetch),
-			DailyTranslate: int(v.DailyTranslate),
+		DailyTranslate: int(v.DailyTranslate),
 	}, nil
 }
 
@@ -120,7 +120,7 @@ func mapSQLitePlan(p sqlitedb.Plan) *model.Plan {
 		ID: p.ID, Code: p.Code, Name: p.Name, IsDefault: p.IsDefault != 0,
 		MaxAccounts: int(p.MaxAccounts), MaxGroups: int(p.MaxGroups),
 		DailyMailFetch: int(p.DailyMailFetch),
-			DailyTranslate: int(p.DailyTranslate),
+		DailyTranslate: int(p.DailyTranslate),
 		CreatedAt:      p.CreatedAt, UpdatedAt: p.UpdatedAt,
 	}
 }
@@ -130,7 +130,7 @@ func mapPostgresPlan(p postgresdb.Plan) *model.Plan {
 		ID: p.ID, Code: p.Code, Name: p.Name, IsDefault: p.IsDefault != 0,
 		MaxAccounts: int(p.MaxAccounts), MaxGroups: int(p.MaxGroups),
 		DailyMailFetch: int(p.DailyMailFetch),
-			DailyTranslate: int(p.DailyTranslate),
+		DailyTranslate: int(p.DailyTranslate),
 		CreatedAt:      p.CreatedAt, UpdatedAt: p.UpdatedAt,
 	}
 }

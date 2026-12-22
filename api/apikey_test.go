@@ -47,7 +47,7 @@ func resetKey(t *testing.T, e *echo.Echo, token, tenantID string) string {
 	return payload.Data.Token
 }
 
-// API Key 是一个只读的虚拟角色，不是第二套接口：它走的是同一份 /mail 路由，
+// API Key 是一个受限的虚拟角色（读加删信），不是第二套接口：它走的是同一份 /mail 路由，
 // 权限由 middleware.Require 收敛。这个用例把「能做什么、不能做什么」一次钉死——
 // 少了任何一条，泄露的 Key 就可能拿走整租户的凭据明文。
 func TestAPIKeyAccessMatrix(t *testing.T) {
@@ -69,6 +69,28 @@ func TestAPIKeyAccessMatrix(t *testing.T) {
 			if status, body := doKey(t, e, http.MethodGet, path, key); status != http.StatusOK {
 				t.Errorf("GET %s 应 200，实际 %d %s", path, status, body)
 			}
+		}
+	})
+
+	t.Run("能删信且模式锁死移入已删除", func(t *testing.T) {
+		// 就算传 mode=purge，handler 也必须改回 move：真删对 Key 不存在。
+		req := httptest.NewRequest(http.MethodPost,
+			base+"/accounts/"+accountID+"/messages/delete",
+			strings.NewReader(`{"items":[{"id":"msg-1","folder":"inbox"}],"mode":"purge"}`))
+		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+		req.Header.Set(echo.HeaderAuthorization, "Bearer "+key)
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("API Key 删信应 200，实际 %d %s", rec.Code, rec.Body.String())
+		}
+		if lastDeleteMode != "move" {
+			t.Errorf("删除模式应被锁死 move，实际 %q", lastDeleteMode)
+		}
+		// 标已读不在开放范围：删信权限不能顺带放大成写权限。
+		if status, body := doKey(t, e, http.MethodPost,
+			base+"/accounts/"+accountID+"/messages/read", key); status != http.StatusForbidden {
+			t.Errorf("API Key 标已读应 403，实际 %d %s", status, body)
 		}
 	})
 

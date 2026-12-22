@@ -9,6 +9,8 @@
 
 ### 新增
 
+- API Key 开放删信：新增 `mail:message:delete` 权限，`POST .../messages/delete` 对 Key 可用但模式锁死移入已删除（传 `mode=purge` 也会被改回 move，真删只留给网页端）；不扣取件配额，单次最多 200 封。`/llms.txt` 同步登记该端点
+
 - 新浪邮箱纳入服务商表（imap.sina.com 自动识别）；只支持静态 RSA 旧式 TLS 套件的服务商在握手失败时自动带旧套件重连，`IMAP_TLS_LEGACY` 环境变量已移除
 - IMAP 支持 HTTP(S) 代理 CONNECT 隧道，此前 IMAP 只支持 SOCKS5 代理（`9cd6af9`）
 - 出站地址校验（SSRF 防护）：拨号时校验实际 IP，内网、回环、链路本地与云元数据地址默认拦截；代理或 IMAP 就在内网的自部署场景可设 `ALLOW_PRIVATE_OUTBOUND=true` 放行（`fcfda79`）

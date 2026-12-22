@@ -20,7 +20,7 @@
 | 管理员 | `/api/v1/admin/...` | 会话 Cookie + `RequirePlatformAdmin` | URL 显式指定（`/admin/tenants/:tenantID/mail/...`） |
 
 用户这一组还接受第二种身份：`Authorization: Bearer <API Key>`。Key 不是第二套接口，
-而是一个只读的虚拟角色 `model.TenantRoleAPI`——鉴权后走同一份路由，权限由
+而是一个受限的虚拟角色 `model.TenantRoleAPI`（读加删信，删信锁死移入已删除）——鉴权后走同一份路由，权限由
 `middleware.Require` 收敛到 `group:read` / `account:read` / `message:read` 三项。
 详见 §3.1。
 
@@ -161,7 +161,7 @@ Echo 的后注册中间件会覆盖前面的同类中间件（BodyLimit 读的�
 一个租户一把 Key，存两列：`token_hash` 供鉴权按 O(1) 命中，`token_enc` 是 AES-GCM
 密文、只为页面回显（迁移 `000012` 的注释里写了这个取舍的代价）。
 
-Key 能调的就是 `handler.APIEndpoints` 里那五条只读端点，且只能是自己所属的租户。
+Key 能调的就是 `handler.APIEndpoints` 里那六条端点（五条读加一条删信，删信只能移入已删除、不扣取件配额、单次最多 200 封），且只能是自己所属的租户。
 它拿不到 `mail:account:secret`（导出）与 `tenant:update`——**读不到也重置不了自己**，
 泄露后无法自我续命。`api/apikey_test.go` 把这份矩阵钉死了。
 

@@ -18,7 +18,7 @@ var ErrAPIKeyInvalid = errors.New("API Key 无效")
 
 // APIKeyService 管理租户的对外取件凭据。
 //
-// Key 不是第二套接口，而是一个只读的虚拟角色（model.TenantRoleAPI）：
+// Key 不是第二套接口，而是一个受限的虚拟角色（model.TenantRoleAPI，读加删信）：
 // 鉴权通过后照常走 /mail/** 那一份路由，权限由 middleware.Require 收敛。
 type APIKeyService struct {
 	store  *repo.Store

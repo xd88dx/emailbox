@@ -31,8 +31,8 @@ const FEATURES = [
   },
   {
     icon: Code,
-    title: "只读 API 接入",
-    body: "每个工作空间一把只读 Key，脚本和 Agent 直接取信，拿不到凭据明文，也改不了任何东西。",
+    title: "API 接入",
+    body: "每个工作空间一把 Key，脚本和 Agent 直接取信、清垃圾（只能移入已删除），拿不到凭据明文。",
   },
 ];
 
