@@ -42,7 +42,7 @@ func (c *Client) MarkRead(
 // Recoverable Items（可恢复项目），在 Outlook 和本应用的已删除里都看不见，
 // 用户会以为信被永久清除了。所以两种模式都不能用 DELETE：
 //   - move：先批量标已读，再 POST /move 到 deleteditems，信能在已删除里找回；
-//     本来就在已删除里的信逐封拒绝——move 永不真删，清空要显式 purge。
+//     本来就在已删除里的信再删一次是清空语义，走 permanentDelete。
 //   - purge：POST /permanentDelete 真删，不经过已删除。
 //
 // 标已读失败不拦移动：主操作是挪走，个别没标成的可由后续检查纠正；
@@ -53,16 +53,19 @@ func (c *Client) Delete(
 	if mode == mailer.DeleteModePurge {
 		return c.batchOp(ctx, cred, items, permanentDeleteAction)
 	}
-	var move []mailer.MessageRef
+	var move, clear []mailer.MessageRef
 	var refused mailer.BatchResult
 	for _, item := range items {
-		if item.Folder == mailer.FolderDeleted {
-			// move 模式删已删除夹里的信只能真删，与模式语义冲突，拒绝该封。
+		switch {
+		case item.Folder == mailer.FolderDeleted && mode == mailer.DeleteModeMoveOnly:
+			// 只许移入已删除的调用方删已删除夹里的信 = 要真删，拒绝该封。
 			refused.Failed++
 			refused.Items = append(refused.Items, mailer.ItemResult{
-				Ref: item, Error: "邮件已在已删除文件夹，移入已删除模式不能真删；清空请用永久删除",
+				Ref: item, Error: "邮件已在已删除文件夹，API 删除不能真删",
 			})
-		} else {
+		case item.Folder == mailer.FolderDeleted:
+			clear = append(clear, item)
+		default:
 			move = append(move, item)
 		}
 	}
@@ -77,7 +80,11 @@ func (c *Client) Delete(
 	if err != nil {
 		return moved, err
 	}
-	return mergeBatchResults(items, moved, refused), nil
+	cleared, err := c.batchOp(ctx, cred, clear, permanentDeleteAction)
+	if err != nil {
+		return moved, err
+	}
+	return mergeBatchResults(items, moved, cleared, refused), nil
 }
 
 // permanentDeleteAction 是 Graph 的真删动作：不进已删除、不可从 Outlook 恢复。

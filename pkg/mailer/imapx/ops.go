@@ -181,8 +181,9 @@ func (c *Client) MarkRead(
 //
 // move：先标为已读，再移入该账号的已删除邮件夹——用户点错还有地方找回。
 // purge：跳过移动，直接清除（\Deleted + EXPUNGE）。
-// move 永不真删：邮件已在已删除夹、或服务器找不到已删除夹时直接失败。
-// 用户选了「移入已删除」就不能被静默真删，清空必须显式 purge。
+// move 语义下两处例外走真删：
+//  1. 邮件本来就在已删除邮件夹里：在那里再删一次就是清空，这是邮件客户端的通行语义；
+//  2. 服务器上找不到已删除邮件夹：无处可移，退回真删，让删除动作不至于整体失败。
 func (c *Client) Delete(
 	ctx context.Context, cred mailer.Credential, items []mailer.MessageRef, mode mailer.DeleteMode,
 ) (mailer.BatchResult, error) {
@@ -194,17 +195,24 @@ func (c *Client) Delete(
 				Flags:  []imap.Flag{imap.FlagSeen},
 			}, nil).Close()
 		}
-		if mode == mailer.DeleteModePurge {
-			return expungeSelected(s, numSet)
-		}
-		if group.folder == mailer.FolderDeleted {
+		if mode == mailer.DeleteModeMoveOnly && group.folder == mailer.FolderDeleted {
 			return errorf(c.cfg.Channel, mailer.ErrKindProviderError, nil,
-				"邮件已在已删除文件夹，移入已删除模式不能真删；清空请用永久删除")
+				"邮件已在已删除文件夹，API 删除不能真删")
+		}
+		if mode == mailer.DeleteModePurge ||
+			group.folder == mailer.FolderDeleted {
+			return expungeSelected(s, numSet)
 		}
 		target, ok := c.deletedMailbox(s, cred)
 		if !ok {
-			return errorf(c.cfg.Channel, mailer.ErrKindFolderUnavailable, nil,
-				"服务器上找不到已删除文件夹，移入已删除模式不真删")
+			if mode == mailer.DeleteModeMoveOnly {
+				// 无处可移就失败，绝不退回真删——这是 move_only 的全部意义。
+				return errorf(c.cfg.Channel, mailer.ErrKindFolderUnavailable, nil,
+					"服务器上找不到已删除文件夹，API 删除不真删")
+			}
+			// 标已读尽力而为：这里的主操作是清除，标不上不该拦着删除。
+			_ = markSeen()
+			return expungeSelected(s, numSet)
 		}
 		// 先标已读再移动：MOVE/COPY 原样带走标记，挪过去的信不能再挂着未读。
 		if err := markSeen(); err != nil {

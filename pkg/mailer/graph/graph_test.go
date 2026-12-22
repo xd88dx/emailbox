@@ -748,10 +748,13 @@ func TestDeleteMoveUsesMoveAction(t *testing.T) {
 	}
 }
 
-// move 永不真删：删已删除里的信逐封拒绝，不发 permanentDelete。
-func TestDeleteMoveFromDeletedRefused(t *testing.T) {
+// move 模式下删已删除里的信是清空语义：走 permanentDelete，不再 move 回已删除。
+func TestDeleteMoveFromDeletedPurges(t *testing.T) {
 	s := newStub(t)
 	s.apiHandler = func(method, path string) (int, http.Header, string) {
+		if path == "/$batch" {
+			return 200, jsonHeader(), `{"responses":[{"id":"0","status":204}]}`
+		}
 		return 405, jsonHeader(), `{"error":{"code":"MethodNotAllowed"}}`
 	}
 
@@ -761,11 +764,16 @@ func TestDeleteMoveFromDeletedRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Succeeded != 0 || result.Failed != 1 {
-		t.Fatalf("结果 = %+v，期望 0 成功 1 失败", result)
+	if result.Succeeded != 1 {
+		t.Fatalf("结果 = %+v", result)
 	}
-	if len(s.calls()) != 0 {
-		t.Errorf("拒绝的信不该打上游，请求 = %v", s.calls())
+	joined := strings.Join(s.bodies(), "\n")
+	if !strings.Contains(joined, `"/me/messages/a/permanentDelete"`) {
+		t.Errorf("已删除里的信应当 permanentDelete：%s", joined)
+	}
+	// 全在已删除里时没有要标已读的信，只该有 1 个 $batch。
+	if len(s.calls()) != 1 {
+		t.Errorf("请求 = %v，期望只有 1 个 $batch", s.calls())
 	}
 }
 

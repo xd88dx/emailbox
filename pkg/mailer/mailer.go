@@ -32,12 +32,14 @@ type DeleteMode string
 
 const (
 	// DeleteModeMove 先标为已读，再移入已删除邮件夹——点错还有地方找回。
-	// move 在任何情况下都不真删：邮件已在已删除夹、或服务器找不到已删除夹时
-	// 直接失败。用户选了「移入已删除」就不能被静默真删，清空已删除夹
-	// 必须显式选 purge。
 	DeleteModeMove DeleteMode = "move"
 	// DeleteModePurge 真删：IMAP 是 \Deleted+EXPUNGE，Graph 是 permanentDelete。
 	DeleteModePurge DeleteMode = "purge"
+	// DeleteModeMoveOnly 只许移入已删除，任何情况下都不真删：邮件已在
+	// 已删除夹、或服务器找不到已删除夹时，该封直接失败而不是退回真删。
+	// 这是给 API Key 的内部模式，用户输入经 NormalizeDeleteMode 永远
+	// 产生不了它（只认 move/purge），只能由 handler 对 Key 调用时设定。
+	DeleteModeMoveOnly DeleteMode = "move_only"
 )
 
 // NormalizeDeleteMode 把空值与非法值回落到默认（移入已删除）。
