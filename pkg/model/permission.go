@@ -49,58 +49,65 @@ const (
 	// PermissionMessageDelete 单独拆出来，是因为 API Key 要开放删信：
 	// 给它 write 会连带开放标已读与批量已读任务，超出「清垃圾」所需。
 	PermissionMessageDelete Permission = "mail:message:delete"
-	PermissionTokenRefresh  Permission = "mail:token:refresh"
+	// PermissionMessageMarkRead 同理单独拆：API Key 巡检要逐封标已读，
+	// 但整账号全标已读的批量任务（mail:message:write）不开放给 Key。
+	PermissionMessageMarkRead Permission = "mail:message:mark-read"
+	PermissionTokenRefresh    Permission = "mail:token:refresh"
 )
 
 // RolePermissions 是租户角色到权限的映射。个人工作空间模式下用户在自己的租户里恒为 owner，
 // 因此拥有全部租户级权限；member/admin 两档是为未来的团队版预留的。
 var RolePermissions = map[TenantRole]map[Permission]bool{
 	TenantRoleOwner: {
-		PermissionTenantRead:     true,
-		PermissionTenantUpdate:   true,
-		PermissionTenantDelete:   true,
-		PermissionMemberRead:     true,
-		PermissionMemberCreate:   true,
-		PermissionMemberUpdate:   true,
-		PermissionMemberDelete:   true,
-		PermissionMailGroupRead:  true,
-		PermissionMailGroupWrite: true,
-		PermissionAccountRead:    true,
-		PermissionAccountWrite:   true,
-		PermissionAccountDelete:  true,
-		PermissionAccountSecret:  true,
-		PermissionMessageRead:    true,
-		PermissionMessageWrite:   true,
-		PermissionMessageDelete:  true,
-		PermissionTokenRefresh:   true,
+		PermissionTenantRead:      true,
+		PermissionTenantUpdate:    true,
+		PermissionTenantDelete:    true,
+		PermissionMemberRead:      true,
+		PermissionMemberCreate:    true,
+		PermissionMemberUpdate:    true,
+		PermissionMemberDelete:    true,
+		PermissionMailGroupRead:   true,
+		PermissionMailGroupWrite:  true,
+		PermissionAccountRead:     true,
+		PermissionAccountWrite:    true,
+		PermissionAccountDelete:   true,
+		PermissionAccountSecret:   true,
+		PermissionMessageRead:     true,
+		PermissionMessageWrite:    true,
+		PermissionMessageDelete:   true,
+		PermissionMessageMarkRead: true,
+		PermissionTokenRefresh:    true,
 	},
-	// API Key 只给取件三样读权限，加一项删信（mail:message:delete）：
-	// 删信在 handler 层对 Key 锁死 move（移入已删除），真删对 Key 不存在。
+	// API Key 只给取件三样读权限，加删信与逐封标已读两项写权限：
+	// 删信在 handler 层对 Key 锁死 move_only（只移入已删除），真删对 Key 不存在；
+	// 整账号全标已读的批量任务不开放，巡检逐封标就够了。
 	// 没有 mail:account:secret（导出等于取走全部凭据明文）、没有其它写权限、
 	// 也没有 tenant:update——所以 Key 无法读取或重置它自己，泄露后不能自我续命。
 	TenantRoleAPI: {
-		PermissionMailGroupRead: true,
-		PermissionAccountRead:   true,
-		PermissionMessageRead:   true,
-		PermissionMessageDelete: true,
+		PermissionMailGroupRead:   true,
+		PermissionAccountRead:     true,
+		PermissionMessageRead:     true,
+		PermissionMessageDelete:   true,
+		PermissionMessageMarkRead: true,
 	},
 	TenantRoleAdmin: {
-		PermissionTenantRead:     true,
-		PermissionTenantUpdate:   true,
-		PermissionMemberRead:     true,
-		PermissionMemberCreate:   true,
-		PermissionMemberUpdate:   true,
-		PermissionMemberDelete:   true,
-		PermissionMailGroupRead:  true,
-		PermissionMailGroupWrite: true,
-		PermissionAccountRead:    true,
-		PermissionAccountWrite:   true,
-		PermissionAccountDelete:  true,
-		PermissionAccountSecret:  true,
-		PermissionMessageRead:    true,
-		PermissionMessageWrite:   true,
-		PermissionMessageDelete:  true,
-		PermissionTokenRefresh:   true,
+		PermissionTenantRead:      true,
+		PermissionTenantUpdate:    true,
+		PermissionMemberRead:      true,
+		PermissionMemberCreate:    true,
+		PermissionMemberUpdate:    true,
+		PermissionMemberDelete:    true,
+		PermissionMailGroupRead:   true,
+		PermissionMailGroupWrite:  true,
+		PermissionAccountRead:     true,
+		PermissionAccountWrite:    true,
+		PermissionAccountDelete:   true,
+		PermissionAccountSecret:   true,
+		PermissionMessageRead:     true,
+		PermissionMessageWrite:    true,
+		PermissionMessageDelete:   true,
+		PermissionMessageMarkRead: true,
+		PermissionTokenRefresh:    true,
 	},
 	TenantRoleMember: {
 		PermissionTenantRead:    true,

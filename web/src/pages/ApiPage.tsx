@@ -80,7 +80,7 @@ export default function ApiPage() {
   return (
     <PageShell
       title="API"
-      description="提供 API 访问凭据，供自动化脚本或 AI Agent 读取邮件、下载附件与删除邮件（只能移入已删除，不能真删）。"
+      description="提供 API 访问凭据，供自动化脚本或 AI Agent 读取邮件、下载附件、逐封标已读与删除邮件（只能移入已删除，不能真删）。"
     >
       {loadError && <p className="mb-4 text-sm text-kumo-danger">{loadError}</p>}
 

@@ -19,9 +19,9 @@ type APIEndpoint struct {
 	Params  string
 }
 
-// APIEndpoints 是 API Key 能调的全部端点。读端点之外只有一条删信——
+// APIEndpoints 是 API Key 能调的全部端点。读端点之外只有删信与逐封标已读——
 // Key 的角色（model.TenantRoleAPI）有 group:read / account:read /
-// message:read / message:delete，删信模式在 handler 层锁死 move。
+// message:read / message:delete / message:mark-read，删信锁死只移入已删除。
 var APIEndpoints = []APIEndpoint{
 	{
 		Method: http.MethodGet, Path: "/api/v1/tenants/:tenantID/mail/groups",
@@ -46,6 +46,11 @@ var APIEndpoints = []APIEndpoint{
 		Method: http.MethodGet, Path: "/api/v1/tenants/:tenantID/mail/accounts/:accountID/messages/:messageID/attachments/:attachmentID",
 		Summary: "下载附件，返回二进制流而不是 JSON",
 		Params:  "folder=inbox|junk(默认 inbox), id_mode",
+	},
+	{
+		Method: http.MethodPost, Path: "/api/v1/tenants/:tenantID/mail/accounts/:accountID/messages/read",
+		Summary: "批量标已读（逐封传 ID，不扣取件配额，单次最多 200 封）。没有整账号全标已读接口。data: {succeeded, failed, items}",
+		Params:  `JSON body: {"items":[{"id":"列表里的 id","id_mode":"列表里同名字段原样回传","folder":"inbox|junk"}]}`,
 	},
 	{
 		Method: http.MethodPost, Path: "/api/v1/tenants/:tenantID/mail/accounts/:accountID/messages/delete",
@@ -74,7 +79,7 @@ func renderLLMs(base string) string {
 	b.WriteString(`# emailbox 取件 API
 
 > 多租户邮箱托管服务。用一把 API Key 读取你托管的邮箱账号与其中的邮件，
-> 常见用途是取验证码、巡检清垃圾。读接口之外只有删信一条写接口，且只能移入已删除。
+> 常见用途是取验证码、巡检清垃圾。读接口之外只有删信与逐封标已读两条写接口，删信只能移入已删除。
 
 ## 认证
 

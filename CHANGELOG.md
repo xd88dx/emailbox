@@ -9,6 +9,7 @@
 
 ### 新增
 
+- API Key 开放逐封标已读：新增 `mail:message:mark-read` 权限，`POST .../messages/read` 对 Key 可用（不扣取件配额，单次最多 200 封）；整账号全标已读的批量任务不开放。`/llms.txt` 同步登记
 - API Key 开放删信：新增 `mail:message:delete` 权限，`POST .../messages/delete` 对 Key 可用但模式锁死移入已删除（传 `mode=purge` 也会被改回 move，真删只留给网页端）；不扣取件配额，单次最多 200 封。`/llms.txt` 同步登记该端点
 
 - 新浪邮箱纳入服务商表（imap.sina.com 自动识别）；只支持静态 RSA 旧式 TLS 套件的服务商在握手失败时自动带旧套件重连，`IMAP_TLS_LEGACY` 环境变量已移除

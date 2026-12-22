@@ -161,7 +161,7 @@ Echo 的后注册中间件会覆盖前面的同类中间件（BodyLimit 读的�
 一个租户一把 Key，存两列：`token_hash` 供鉴权按 O(1) 命中，`token_enc` 是 AES-GCM
 密文、只为页面回显（迁移 `000012` 的注释里写了这个取舍的代价）。
 
-Key 能调的就是 `handler.APIEndpoints` 里那六条端点（五条读加一条删信，删信只能移入已删除、不扣取件配额、单次最多 200 封），且只能是自己所属的租户。
+Key 能调的就是 `handler.APIEndpoints` 里那七条端点（五条读加删信、逐封标已读，删信只能移入已删除，两条写接口都不扣取件配额、单次最多 200 封），且只能是自己所属的租户。
 它拿不到 `mail:account:secret`（导出）与 `tenant:update`——**读不到也重置不了自己**，
 泄露后无法自我续命。`api/apikey_test.go` 把这份矩阵钉死了。
 

@@ -88,10 +88,20 @@ func TestAPIKeyAccessMatrix(t *testing.T) {
 		if lastDeleteMode != mailer.DeleteModeMoveOnly {
 			t.Errorf("删除模式应被锁死 move_only，实际 %q", lastDeleteMode)
 		}
-		// 标已读不在开放范围：删信权限不能顺带放大成写权限。
+		// 逐封标已读开放；整账号全标已读的批量任务不开放。
+		req = httptest.NewRequest(http.MethodPost,
+			base+"/accounts/"+accountID+"/messages/read",
+			strings.NewReader(`{"items":[{"id":"msg-1","folder":"inbox"}]}`))
+		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+		req.Header.Set(echo.HeaderAuthorization, "Bearer "+key)
+		rec = httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Errorf("API Key 逐封标已读应 200，实际 %d %s", rec.Code, rec.Body.String())
+		}
 		if status, body := doKey(t, e, http.MethodPost,
-			base+"/accounts/"+accountID+"/messages/read", key); status != http.StatusForbidden {
-			t.Errorf("API Key 标已读应 403，实际 %d %s", status, body)
+			base+"/accounts/batch/read", key); status != http.StatusForbidden {
+			t.Errorf("API Key 整账号全标已读应 403，实际 %d %s", status, body)
 		}
 	})
 
