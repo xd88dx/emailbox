@@ -34,7 +34,7 @@ var APIEndpoints = []APIEndpoint{
 	},
 	{
 		Method: http.MethodGet, Path: "/api/v1/tenants/:tenantID/mail/accounts/:accountID/messages",
-		Summary: "列出邮件（每次调用扣 1 次 daily_mail_fetch 配额）。data: {items: [{id, id_mode, folder, subject, from, to, received_at, is_read, has_attachments, body_preview}], channel}",
+		Summary: "列出邮件（每次调用扣 1 次 daily_mail_fetch 配额）。data: {items: [{id, id_mode, folder, subject, from, to, received_at, is_read, has_attachments, is_ad, body_preview}], channel}",
 		Params:  "folder=inbox|junk|all(默认 inbox), top<=50(默认 20), skip",
 	},
 	{
@@ -49,12 +49,12 @@ var APIEndpoints = []APIEndpoint{
 	},
 	{
 		Method: http.MethodPost, Path: "/api/v1/tenants/:tenantID/mail/accounts/:accountID/messages/read",
-		Summary: "批量标已读（逐封传 ID，不扣取件配额，单次最多 200 封）。没有整账号全标已读接口。data: {succeeded, failed, items}",
+		Summary: "批量标已读（不扣配额，单次<=200）。data: {succeeded, failed, items}",
 		Params:  `JSON body: {"items":[{"id":"列表里的 id","id_mode":"列表里同名字段原样回传","folder":"inbox|junk"}]}`,
 	},
 	{
 		Method: http.MethodPost, Path: "/api/v1/tenants/:tenantID/mail/accounts/:accountID/messages/delete",
-		Summary: "批量删除邮件（不扣取件配额，单次最多 200 封）。只能移入「已删除」文件夹可找回，真删不对 API Key 开放，传 mode=purge 也会被改回移入已删除。data: {total, succeeded, failed, failures}",
+		Summary: "批量删除邮件（不扣配额，单次<=200，只移入已删除）。data: {succeeded, failed, items}",
 		Params:  `JSON body: {"items":[{"id":"列表里的 id","id_mode":"列表里同名字段原样回传","folder":"inbox|junk"}]}`,
 	},
 }
