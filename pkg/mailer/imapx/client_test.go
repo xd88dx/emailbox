@@ -522,8 +522,8 @@ func TestDeletePurgeExpungesEvenWithTrash(t *testing.T) {
 	}
 }
 
-// 服务器上没有已删除邮件夹时退回真删：删除动作不能因为无处可移而整体失败。
-func TestDeleteWithoutTrashExpunges(t *testing.T) {
+// move 永不真删：服务器上没有已删除邮件夹时删除失败，信原样留着。
+func TestDeleteWithoutTrashFails(t *testing.T) {
 	ts := newTestServer(t, map[string][]string{
 		"INBOX": {makeMessage("keep", "1"), makeMessage("remove", "2")},
 	})
@@ -543,11 +543,8 @@ func TestDeleteWithoutTrashExpunges(t *testing.T) {
 	result, err := client.Delete(context.Background(), testCred(), []mailer.MessageRef{
 		{ID: target.ID, IDMode: target.IDMode, Folder: mailer.FolderInbox},
 	}, mailer.DeleteModeMove)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.Succeeded != 1 {
-		t.Fatalf("结果 = %+v", result)
+	if err == nil && result.Failed == 0 {
+		t.Fatalf("无已删除夹时 move 应失败，结果 = %+v err = %v", result, err)
 	}
 
 	after, err := client.List(context.Background(), testCred(),
@@ -555,8 +552,8 @@ func TestDeleteWithoutTrashExpunges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(after) != 1 || after[0].Subject != "keep" {
-		t.Errorf("删除后剩下 %d 封：%+v", len(after), after)
+	if len(after) != 2 {
+		t.Errorf("删除失败后应剩 2 封，实际 %d 封：%+v", len(after), after)
 	}
 }
 

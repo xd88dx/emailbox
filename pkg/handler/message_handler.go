@@ -273,7 +273,7 @@ func (h *MessageHandler) Delete(c *echo.Context) error {
 		// 不能变成不可逆损失。真删（purge）只留给网页端登录用户，
 		// Key 传 mode=purge 也会被这里改回 move，不是靠调用方自觉。
 		if middleware.APIKeyTenant(c) != "" {
-			mode = mailer.DeleteModeMoveOnly
+			mode = mailer.DeleteModeMove
 		}
 		return h.service.Delete(ctx, tenantID, accountID, items, mode)
 	})
